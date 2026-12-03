@@ -11,12 +11,21 @@ namespace UnlimitedSpawns
         [JsonPropertyName("separation_distance")]
         public float SeparationDistance { get; set; } = 150f;
 
+        /// <summary>
+        /// Visibility percentage (0-100) applied while player collision is disabled.
+        /// 100 leaves players fully visible.
+        /// </summary>
+        [JsonPropertyName("player_visibility")]
+        public int PlayerVisibility { get; set; } = 70;
+
         public void Update()
         {
             if (SeparationDistance < 1f)
             {
                 SeparationDistance = 1f;
             }
+
+            PlayerVisibility = Math.Clamp(PlayerVisibility, 0, 100);
         }
     }
 
