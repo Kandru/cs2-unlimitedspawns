@@ -2,6 +2,6 @@ namespace UnlimitedSpawns
 {
     public partial class UnlimitedSpawns
     {
-        public override string ModuleVersion => "26.12.03";
+        public override string ModuleVersion => "26.12.1";
     }
 }
