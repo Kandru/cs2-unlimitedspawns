@@ -17,6 +17,7 @@ namespace UnlimitedSpawns
 
         public const string GhostModeColor = "color";
         public const string GhostModeInvisible = "invisible";
+        public const string GhostModeGlow = "glow";
 
         public const string DefaultTerroristGhostColorHex = "#F0A848";
         public const string DefaultCounterTerroristGhostColorHex = "#4A6F9B";
@@ -46,7 +47,8 @@ namespace UnlimitedSpawns
 
         /// <summary>
         /// How a ghosted player is marked visually: "color" tints the player in the team color,
-        /// "invisible" fades the player using <see cref="PlayerVisibility"/>.
+        /// "invisible" fades the player using <see cref="PlayerVisibility"/>, and "glow" adds a
+        /// team-colored glow that is only visible to teammates.
         /// </summary>
         [JsonPropertyName("player_ghost_mode")]
         public string PlayerGhostMode { get; set; } = GhostModeColor;
@@ -59,7 +61,7 @@ namespace UnlimitedSpawns
         public int PlayerColorTint { get; set; } = DefaultPlayerColorTint;
 
         /// <summary>
-        /// Terrorist tint color used by the "color" ghost mode. Accepts #RRGGBB or RRGGBB.
+        /// Terrorist color used by the "color" and "glow" ghost modes. Accepts #RRGGBB or RRGGBB.
         /// Invalid values fall back to the default and are written back to the config.
         /// </summary>
         [JsonPropertyName("terrorist_ghost_color")]
@@ -67,7 +69,7 @@ namespace UnlimitedSpawns
         public string TerroristGhostColor { get; set; } = DefaultTerroristGhostColorHex;
 
         /// <summary>
-        /// Counter-terrorist tint color used by the "color" ghost mode. Accepts #RRGGBB or RRGGBB.
+        /// Counter-terrorist color used by the "color" and "glow" ghost modes. Accepts #RRGGBB or RRGGBB.
         /// Invalid values fall back to the default and are written back to the config.
         /// </summary>
         [JsonPropertyName("counter_terrorist_ghost_color")]
@@ -115,9 +117,18 @@ namespace UnlimitedSpawns
             }
 
             string ghostMode = PlayerGhostMode?.Trim() ?? string.Empty;
-            PlayerGhostMode = string.Equals(ghostMode, GhostModeInvisible, StringComparison.OrdinalIgnoreCase)
-                ? GhostModeInvisible
-                : GhostModeColor;
+            if (string.Equals(ghostMode, GhostModeInvisible, StringComparison.OrdinalIgnoreCase))
+            {
+                PlayerGhostMode = GhostModeInvisible;
+            }
+            else if (string.Equals(ghostMode, GhostModeGlow, StringComparison.OrdinalIgnoreCase))
+            {
+                PlayerGhostMode = GhostModeGlow;
+            }
+            else
+            {
+                PlayerGhostMode = GhostModeColor;
+            }
 
             PlayerColorTint = Math.Clamp(PlayerColorTint, 0, 100);
             PlayerVisibility = Math.Clamp(PlayerVisibility, 0, 100);
@@ -202,7 +213,12 @@ namespace UnlimitedSpawns
             _separationDistanceSquared = Config.SeparationDistance * Config.SeparationDistance;
             _separationHeight = Config.SeparationHeight;
             _ghostAlpha = ToAlpha(Config.PlayerVisibility);
-            _ghostUseColor = string.Equals(Config.PlayerGhostMode, PluginConfig.GhostModeColor, StringComparison.Ordinal);
+            _ghostMode = Config.PlayerGhostMode switch
+            {
+                PluginConfig.GhostModeInvisible => GhostVisualMode.Invisible,
+                PluginConfig.GhostModeGlow => GhostVisualMode.Glow,
+                _ => GhostVisualMode.Color,
+            };
             _ghostColorTint = Config.PlayerColorTint;
             _terroristGhostColor = PluginConfig.ParseHexColorOrDefault(
                 Config.TerroristGhostColor,

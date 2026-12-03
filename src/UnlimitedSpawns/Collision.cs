@@ -9,13 +9,16 @@ namespace UnlimitedSpawns
 {
     public partial class UnlimitedSpawns
     {
+        private const int GhostGlowType = 3;
+        private const int GhostGlowRange = 5000;
+
         private readonly List<Ghost> _ghosts = new();
         private readonly List<LivingPawn> _livingSnapshot = new();
         private float _separationDistanceSquared =
             PluginConfig.DefaultSeparationDistance * PluginConfig.DefaultSeparationDistance;
         private float _separationHeight = PluginConfig.DefaultSeparationHeight;
         private byte _ghostAlpha = ToAlpha(PluginConfig.DefaultPlayerVisibility);
-        private bool _ghostUseColor = true;
+        private GhostVisualMode _ghostMode = GhostVisualMode.Color;
         private int _ghostColorTint = PluginConfig.DefaultPlayerColorTint;
         private Color _terroristGhostColor = PluginConfig.DefaultTerroristGhostColor;
         private Color _counterTerroristGhostColor = PluginConfig.DefaultCounterTerroristGhostColor;
@@ -25,14 +28,25 @@ namespace UnlimitedSpawns
         {
             Color,
             Invisible,
+            Glow,
         }
+
+        private readonly record struct GlowVisual(
+            Color ColorOverride,
+            int Team,
+            int Type,
+            int Range,
+            int RangeMin,
+            bool Glowing);
 
         private readonly record struct GhostVisual(
             GhostVisualMode Mode,
             Color OriginalRender,
             Color AppliedRender,
             RenderMode_t OriginalRenderMode,
-            RenderMode_t AppliedRenderMode);
+            RenderMode_t AppliedRenderMode,
+            GlowVisual? OriginalGlow,
+            GlowVisual? AppliedGlow);
 
         private readonly record struct Ghost(int Slot, GhostVisual Visual);
 
@@ -281,35 +295,78 @@ namespace UnlimitedSpawns
                 originalMode = previous.OriginalRenderMode;
             }
 
-            if (_ghostUseColor)
+            switch (_ghostMode)
             {
-                Color tinted = TintColor(originalRender, GetTeamGhostColor(pawn.TeamNum), _ghostColorTint);
-                Color appliedRender = Color.FromArgb(255, tinted);
+                case GhostVisualMode.Color:
+                {
+                    Color tinted = TintColor(originalRender, GetTeamGhostColor(pawn.TeamNum), _ghostColorTint);
 
-                return new GhostVisual(
-                    GhostVisualMode.Color,
-                    originalRender,
-                    appliedRender,
-                    originalMode,
-                    RenderMode_t.kRenderNormal);
+                    return new GhostVisual(
+                        GhostVisualMode.Color,
+                        originalRender,
+                        Color.FromArgb(255, tinted),
+                        originalMode,
+                        RenderMode_t.kRenderNormal,
+                        null,
+                        null);
+                }
+                case GhostVisualMode.Glow:
+                {
+                    GlowVisual currentGlow = ReadGlow(pawn);
+                    GlowVisual originalGlow = currentGlow;
+
+                    // A repeated spawn event for the same pawn must not treat our own glow as the original.
+                    if (existing is { } previousGlow
+                        && previousGlow.AppliedGlow is { } previousAppliedGlow
+                        && MatchesGlow(currentGlow, previousAppliedGlow))
+                    {
+                        originalGlow = previousGlow.OriginalGlow ?? currentGlow;
+                    }
+
+                    // GlowTeam restricts the glow to teammates; type 3 also renders through walls.
+                    GlowVisual appliedGlow = new(
+                        GetTeamGhostColor(pawn.TeamNum),
+                        pawn.TeamNum,
+                        GhostGlowType,
+                        GhostGlowRange,
+                        0,
+                        true);
+
+                    return new GhostVisual(
+                        GhostVisualMode.Glow,
+                        originalRender,
+                        originalRender,
+                        originalMode,
+                        originalMode,
+                        originalGlow,
+                        appliedGlow);
+                }
+                default:
+                {
+                    byte alpha = _ghostAlpha;
+                    RenderMode_t appliedMode = alpha < 255 ? RenderMode_t.kRenderTransAlpha : originalMode;
+
+                    return new GhostVisual(
+                        GhostVisualMode.Invisible,
+                        originalRender,
+                        Color.FromArgb(alpha, originalRender),
+                        originalMode,
+                        appliedMode,
+                        null,
+                        null);
+                }
             }
-
-            byte alpha = _ghostAlpha;
-            Color appliedAlpha = Color.FromArgb(alpha, originalRender);
-            RenderMode_t appliedMode = alpha < 255 ? RenderMode_t.kRenderTransAlpha : originalMode;
-
-            return new GhostVisual(
-                GhostVisualMode.Invisible,
-                originalRender,
-                appliedAlpha,
-                originalMode,
-                appliedMode);
         }
 
         private static void ApplyGhostVisual(CCSPlayerPawn pawn, GhostVisual visual)
         {
             SetPlayerRender(pawn, visual.AppliedRender);
             SetPlayerRenderMode(pawn, visual.AppliedRenderMode);
+
+            if (visual.AppliedGlow is { } appliedGlow)
+            {
+                WriteGlow(pawn, appliedGlow);
+            }
         }
 
         private static void RestoreGhostVisual(CCSPlayerPawn pawn, GhostVisual visual)
@@ -322,28 +379,83 @@ namespace UnlimitedSpawns
             Color currentRender = pawn.Render;
             RenderMode_t currentMode = pawn.RenderMode;
 
-            if (visual.Mode == GhostVisualMode.Color)
+            switch (visual.Mode)
             {
-                // Only undo the tint if the current color is still the one we applied.
-                if (currentRender.ToArgb() == visual.AppliedRender.ToArgb())
-                {
-                    SetPlayerRender(pawn, visual.OriginalRender);
-                }
-            }
-            else if (currentRender.A == visual.AppliedRender.A)
-            {
-                // Keep RGB changes made by other plugins and only undo our alpha.
-                SetPlayerRender(pawn, Color.FromArgb(visual.OriginalRender.A, currentRender));
+                case GhostVisualMode.Color:
+                    // Only undo the tint if the current color is still the one we applied.
+                    if (currentRender.ToArgb() == visual.AppliedRender.ToArgb())
+                    {
+                        SetPlayerRender(pawn, visual.OriginalRender);
+                    }
+                    break;
+                case GhostVisualMode.Invisible:
+                    if (currentRender.A == visual.AppliedRender.A)
+                    {
+                        // Keep RGB changes made by other plugins and only undo our alpha.
+                        SetPlayerRender(pawn, Color.FromArgb(visual.OriginalRender.A, currentRender));
+                    }
+                    break;
             }
 
             if (currentMode == visual.AppliedRenderMode)
             {
                 SetPlayerRenderMode(pawn, visual.OriginalRenderMode);
             }
+
+            if (visual.AppliedGlow is { } appliedGlow && visual.OriginalGlow is { } originalGlow)
+            {
+                RestoreGlow(pawn, appliedGlow, originalGlow);
+            }
         }
 
         private static bool MatchesApplied(Color render, RenderMode_t mode, GhostVisual visual) =>
             render.ToArgb() == visual.AppliedRender.ToArgb() && mode == visual.AppliedRenderMode;
+
+        private static GlowVisual ReadGlow(CCSPlayerPawn pawn)
+        {
+            CGlowProperty glow = pawn.Glow;
+            return new GlowVisual(
+                glow.GlowColorOverride,
+                glow.GlowTeam,
+                glow.GlowType,
+                glow.GlowRange,
+                glow.GlowRangeMin,
+                glow.Glowing);
+        }
+
+        private static void WriteGlow(CCSPlayerPawn pawn, GlowVisual glow)
+        {
+            if (!pawn.IsValid)
+            {
+                return;
+            }
+
+            CGlowProperty property = pawn.Glow;
+            property.GlowColorOverride = glow.ColorOverride;
+            property.GlowTeam = glow.Team;
+            property.GlowType = glow.Type;
+            property.GlowRange = glow.Range;
+            property.GlowRangeMin = glow.RangeMin;
+            property.Glowing = glow.Glowing;
+
+            Utilities.SetStateChanged(pawn, "CBaseModelEntity", "m_Glow");
+        }
+
+        private static void RestoreGlow(CCSPlayerPawn pawn, GlowVisual applied, GlowVisual original)
+        {
+            if (MatchesGlow(ReadGlow(pawn), applied))
+            {
+                WriteGlow(pawn, original);
+            }
+        }
+
+        private static bool MatchesGlow(GlowVisual left, GlowVisual right) =>
+            left.Glowing == right.Glowing
+            && left.Team == right.Team
+            && left.Type == right.Type
+            && left.Range == right.Range
+            && left.RangeMin == right.RangeMin
+            && left.ColorOverride.ToArgb() == right.ColorOverride.ToArgb();
 
         private Color GetTeamGhostColor(byte teamNum) =>
             teamNum == (byte)CsTeam.Terrorist ? _terroristGhostColor : _counterTerroristGhostColor;
