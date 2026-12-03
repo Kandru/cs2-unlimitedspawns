@@ -15,9 +15,26 @@ namespace UnlimitedSpawns
             PluginConfig.DefaultSeparationDistance * PluginConfig.DefaultSeparationDistance;
         private float _separationHeight = PluginConfig.DefaultSeparationHeight;
         private byte _ghostAlpha = ToAlpha(PluginConfig.DefaultPlayerVisibility);
+        private bool _ghostUseColor = true;
+        private int _ghostColorTint = PluginConfig.DefaultPlayerColorTint;
+        private Color _terroristGhostColor = PluginConfig.DefaultTerroristGhostColor;
+        private Color _counterTerroristGhostColor = PluginConfig.DefaultCounterTerroristGhostColor;
         private static int _collisionRulesChangedOffset = -1;
 
-        private readonly record struct Ghost(int Slot, byte AppliedAlpha);
+        private enum GhostVisualMode
+        {
+            Color,
+            Invisible,
+        }
+
+        private readonly record struct GhostVisual(
+            GhostVisualMode Mode,
+            Color OriginalRender,
+            Color AppliedRender,
+            RenderMode_t OriginalRenderMode,
+            RenderMode_t AppliedRenderMode);
+
+        private readonly record struct Ghost(int Slot, GhostVisual Visual);
 
         private readonly record struct LivingPawn(int Slot, float X, float Y, float Z, CCSPlayerPawn Pawn);
 
@@ -25,26 +42,53 @@ namespace UnlimitedSpawns
             (byte)Math.Round(visibility * 255.0 / 100.0, MidpointRounding.AwayFromZero);
 
         /// <summary>
-        /// Fade a freshly spawned pawn and remember the alpha that was applied.
+        /// Apply the configured ghost visual to a freshly spawned pawn and remember the
+        /// original render state so it can be restored safely.
         /// </summary>
         private void TrackGhost(int slot, CCSPlayerPawn pawn)
         {
-            byte appliedAlpha = _ghostAlpha;
-            if (appliedAlpha < 255)
-            {
-                SetPlayerAlpha(pawn, appliedAlpha);
-            }
-
             for (int i = 0; i < _ghosts.Count; i++)
             {
-                if (_ghosts[i].Slot == slot)
+                if (_ghosts[i].Slot != slot)
                 {
-                    _ghosts[i] = new Ghost(slot, appliedAlpha);
-                    return;
+                    continue;
                 }
+
+                GhostVisual visual = BuildGhostVisual(pawn, _ghosts[i].Visual);
+                ApplyGhostVisual(pawn, visual);
+                _ghosts[i] = new Ghost(slot, visual);
+                return;
             }
 
-            _ghosts.Add(new Ghost(slot, appliedAlpha));
+            GhostVisual newVisual = BuildGhostVisual(pawn, null);
+            ApplyGhostVisual(pawn, newVisual);
+            _ghosts.Add(new Ghost(slot, newVisual));
+        }
+
+        /// <summary>
+        /// Reapply the current ghost mode to active ghosts after a config reload.
+        /// Players whose render state was changed by another plugin are left alone.
+        /// </summary>
+        private void RefreshGhostVisuals()
+        {
+            for (int i = 0; i < _ghosts.Count; i++)
+            {
+                Ghost ghost = _ghosts[i];
+                if (!TryGetAlivePawn(ghost.Slot, out CCSPlayerPawn? pawn) || pawn == null)
+                {
+                    continue;
+                }
+
+                if (!MatchesApplied(pawn.Render, pawn.RenderMode, ghost.Visual))
+                {
+                    continue;
+                }
+
+                RestoreGhostVisual(pawn, ghost.Visual);
+                GhostVisual visual = BuildGhostVisual(pawn, null);
+                ApplyGhostVisual(pawn, visual);
+                _ghosts[i] = new Ghost(ghost.Slot, visual);
+            }
         }
 
         /// <summary>
@@ -71,7 +115,7 @@ namespace UnlimitedSpawns
                 return false;
             }
 
-            RestorePlayerAlpha(pawn, ghost.AppliedAlpha);
+            RestoreGhostVisual(pawn, ghost.Visual);
             return true;
         }
 
@@ -224,32 +268,121 @@ namespace UnlimitedSpawns
             return true;
         }
 
-        private static void RestorePlayerAlpha(CCSPlayerPawn pawn, byte appliedAlpha)
+        private GhostVisual BuildGhostVisual(CCSPlayerPawn pawn, GhostVisual? existing)
         {
-            // Only undo the fade if the current alpha is still the one we applied.
-            if (appliedAlpha == 255 || !pawn.IsValid || pawn.Render.A != appliedAlpha)
+            Color currentRender = pawn.Render;
+            RenderMode_t currentMode = pawn.RenderMode;
+
+            Color originalRender = currentRender;
+            RenderMode_t originalMode = currentMode;
+
+            // A repeated spawn event for the same pawn must not treat our own tint as the original.
+            if (existing is { } previous && MatchesApplied(currentRender, currentMode, previous))
             {
-                return;
+                originalRender = previous.OriginalRender;
+                originalMode = previous.OriginalRenderMode;
             }
 
-            SetPlayerAlpha(pawn, 255);
+            if (_ghostUseColor)
+            {
+                Color tinted = TintColor(originalRender, GetTeamGhostColor(pawn.TeamNum), _ghostColorTint);
+                Color appliedRender = Color.FromArgb(255, tinted.R, tinted.G, tinted.B);
+
+                return new GhostVisual(
+                    GhostVisualMode.Color,
+                    originalRender,
+                    appliedRender,
+                    originalMode,
+                    RenderMode_t.kRenderNormal);
+            }
+
+            byte alpha = _ghostAlpha;
+            Color appliedAlpha = Color.FromArgb(alpha, originalRender.R, originalRender.G, originalRender.B);
+            RenderMode_t appliedMode = alpha < 255 ? RenderMode_t.kRenderTransAlpha : originalMode;
+
+            return new GhostVisual(
+                GhostVisualMode.Invisible,
+                originalRender,
+                appliedAlpha,
+                originalMode,
+                appliedMode);
         }
 
-        private static void SetPlayerAlpha(CCSPlayerPawn pawn, byte alpha)
+        private static void ApplyGhostVisual(CCSPlayerPawn pawn, GhostVisual visual)
+        {
+            SetPlayerRender(pawn, visual.AppliedRender);
+            SetPlayerRenderMode(pawn, visual.AppliedRenderMode);
+        }
+
+        private static void RestoreGhostVisual(CCSPlayerPawn pawn, GhostVisual visual)
         {
             if (!pawn.IsValid)
             {
                 return;
             }
 
-            Color render = pawn.Render;
-            if (render.A == alpha)
+            Color currentRender = pawn.Render;
+            RenderMode_t currentMode = pawn.RenderMode;
+
+            if (visual.Mode == GhostVisualMode.Color)
+            {
+                // Only undo the tint if the current color is still the one we applied.
+                if (currentRender.ToArgb() == visual.AppliedRender.ToArgb())
+                {
+                    SetPlayerRender(pawn, visual.OriginalRender);
+                }
+            }
+            else if (currentRender.A == visual.AppliedRender.A)
+            {
+                // Keep RGB changes made by other plugins and only undo our alpha.
+                SetPlayerRender(
+                    pawn,
+                    Color.FromArgb(visual.OriginalRender.A, currentRender.R, currentRender.G, currentRender.B));
+            }
+
+            if (currentMode == visual.AppliedRenderMode)
+            {
+                SetPlayerRenderMode(pawn, visual.OriginalRenderMode);
+            }
+        }
+
+        private static bool MatchesApplied(Color render, RenderMode_t mode, GhostVisual visual) =>
+            render.ToArgb() == visual.AppliedRender.ToArgb() && mode == visual.AppliedRenderMode;
+
+        private Color GetTeamGhostColor(byte teamNum) =>
+            teamNum == (byte)CsTeam.Terrorist ? _terroristGhostColor : _counterTerroristGhostColor;
+
+        private static Color TintColor(Color source, Color tint, int strength)
+        {
+            float amount = Math.Clamp(strength, 0, 100) / 100f;
+
+            return Color.FromArgb(
+                source.A,
+                (byte)Math.Round(source.R + ((tint.R - source.R) * amount), MidpointRounding.AwayFromZero),
+                (byte)Math.Round(source.G + ((tint.G - source.G) * amount), MidpointRounding.AwayFromZero),
+                (byte)Math.Round(source.B + ((tint.B - source.B) * amount), MidpointRounding.AwayFromZero));
+        }
+
+        private static void SetPlayerRender(CCSPlayerPawn pawn, Color render)
+        {
+            if (!pawn.IsValid || pawn.Render.ToArgb() == render.ToArgb())
             {
                 return;
             }
 
-            pawn.Render = Color.FromArgb(alpha, render);
+            pawn.Render = render;
             Utilities.SetStateChanged(pawn, "CBaseModelEntity", "m_clrRender");
+        }
+
+        private static void SetPlayerRenderMode(CCSPlayerPawn pawn, RenderMode_t mode)
+        {
+            if (!pawn.IsValid || pawn.RenderMode == mode)
+            {
+                return;
+            }
+
+            pawn.RenderMode = mode;
+            Utilities.SetStateChanged(pawn, "CBaseModelEntity", "m_nRenderMode");
         }
 
         private static bool SetCollisionGroup(CCSPlayerPawn pawn, CollisionGroup group)

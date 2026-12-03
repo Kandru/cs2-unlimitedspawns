@@ -1,13 +1,25 @@
+using System.Drawing;
+using System.Globalization;
+using System.Text.Json;
 using System.Text.Json.Serialization;
 using CounterStrikeSharp.API.Core;
+using CounterStrikeSharp.API.Modules.Extensions;
+using Microsoft.Extensions.Logging;
 
 namespace UnlimitedSpawns
 {
     public class PluginConfig : BasePluginConfig
     {
         public const int DefaultPlayerVisibility = 70;
+        public const int DefaultPlayerColorTint = 30;
         public const float DefaultSeparationDistance = 150f;
         public const float DefaultSeparationHeight = 72f;
+
+        public const string GhostModeColor = "color";
+        public const string GhostModeInvisible = "invisible";
+
+        public static readonly Color DefaultTerroristGhostColor = Color.FromArgb(240, 168, 72);
+        public static readonly Color DefaultCounterTerroristGhostColor = Color.FromArgb(74, 111, 155);
 
         private const int UnlimitedSpawnLimit = -1;
 
@@ -27,8 +39,38 @@ namespace UnlimitedSpawns
         public float SeparationHeight { get; set; } = DefaultSeparationHeight;
 
         /// <summary>
+        /// How a ghosted player is marked visually: "color" tints the player in the team color,
+        /// "invisible" fades the player using <see cref="PlayerVisibility"/>.
+        /// </summary>
+        [JsonPropertyName("player_ghost_mode")]
+        public string PlayerGhostMode { get; set; } = GhostModeColor;
+
+        /// <summary>
+        /// Strength (0-100) of the team-color tint applied while collision is disabled.
+        /// Only used when <see cref="PlayerGhostMode"/> is "color".
+        /// </summary>
+        [JsonPropertyName("player_color_tint")]
+        public int PlayerColorTint { get; set; } = DefaultPlayerColorTint;
+
+        /// <summary>
+        /// Terrorist tint color used by the "color" ghost mode. Accepts #RRGGBB or RRGGBB.
+        /// Invalid values fall back to the default and are written back to the config.
+        /// </summary>
+        [JsonPropertyName("terrorist_ghost_color")]
+        [JsonConverter(typeof(HexColorJsonConverter))]
+        public Color TerroristGhostColor { get; set; } = DefaultTerroristGhostColor;
+
+        /// <summary>
+        /// Counter-terrorist tint color used by the "color" ghost mode. Accepts #RRGGBB or RRGGBB.
+        /// Invalid values fall back to the default and are written back to the config.
+        /// </summary>
+        [JsonPropertyName("counter_terrorist_ghost_color")]
+        [JsonConverter(typeof(HexColorJsonConverter))]
+        public Color CounterTerroristGhostColor { get; set; } = DefaultCounterTerroristGhostColor;
+
+        /// <summary>
         /// Visibility percentage (0-100) applied while player collision is disabled.
-        /// 100 leaves players fully visible.
+        /// Only used when <see cref="PlayerGhostMode"/> is "invisible". 100 leaves players fully visible.
         /// </summary>
         [JsonPropertyName("player_visibility")]
         public int PlayerVisibility { get; set; } = DefaultPlayerVisibility;
@@ -51,7 +93,10 @@ namespace UnlimitedSpawns
         [JsonPropertyName("override_max_team_players")]
         public bool OverrideMaxTeamPlayers { get; set; } = true;
 
-        public void Update()
+        /// <summary>
+        /// Validate and normalize all values. Invalid hex colors are replaced with the defaults.
+        /// </summary>
+        public void Normalize()
         {
             if (SeparationDistance < 1f)
             {
@@ -63,14 +108,85 @@ namespace UnlimitedSpawns
                 SeparationHeight = 1f;
             }
 
+            PlayerGhostMode = string.Equals(PlayerGhostMode, GhostModeInvisible, StringComparison.OrdinalIgnoreCase)
+                ? GhostModeInvisible
+                : GhostModeColor;
+
+            PlayerColorTint = Math.Clamp(PlayerColorTint, 0, 100);
             PlayerVisibility = Math.Clamp(PlayerVisibility, 0, 100);
+
+            TerroristGhostColor = NormalizeGhostColor(TerroristGhostColor, DefaultTerroristGhostColor);
+            CounterTerroristGhostColor = NormalizeGhostColor(CounterTerroristGhostColor, DefaultCounterTerroristGhostColor);
 
             TerroristMaxSpawns = NormalizeSpawnLimit(TerroristMaxSpawns);
             CounterTerroristMaxSpawns = NormalizeSpawnLimit(CounterTerroristMaxSpawns);
         }
 
+        private static Color NormalizeGhostColor(Color color, Color fallback) =>
+            color.IsEmpty ? fallback : Color.FromArgb(255, color.R, color.G, color.B);
+
         private static int NormalizeSpawnLimit(int value) =>
             value < 0 ? UnlimitedSpawnLimit : value;
+
+        /// <summary>
+        /// Reads and writes colors as #RRGGBB strings. Invalid values are returned as
+        /// <see cref="Color.Empty"/> so <see cref="Normalize"/> can apply the defaults.
+        /// </summary>
+        public sealed class HexColorJsonConverter : JsonConverter<Color>
+        {
+            public override Color Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+            {
+                if (reader.TokenType != JsonTokenType.String)
+                {
+                    reader.Skip();
+                    return Color.Empty;
+                }
+
+                return TryParseHexColor(reader.GetString(), out Color color) ? color : Color.Empty;
+            }
+
+            public override void Write(Utf8JsonWriter writer, Color value, JsonSerializerOptions options) =>
+                writer.WriteStringValue(FormatHexColor(value));
+
+            private static bool TryParseHexColor(string? value, out Color color)
+            {
+                color = Color.Empty;
+                if (string.IsNullOrWhiteSpace(value))
+                {
+                    return false;
+                }
+
+                ReadOnlySpan<char> hex = value.AsSpan().Trim();
+                if (hex.Length > 0 && hex[0] == '#')
+                {
+                    hex = hex[1..];
+                }
+
+                if (hex.Length != 6)
+                {
+                    return false;
+                }
+
+                for (int i = 0; i < hex.Length; i++)
+                {
+                    if (!char.IsAsciiHexDigit(hex[i]))
+                    {
+                        return false;
+                    }
+                }
+
+                if (!int.TryParse(hex, NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out int rgb))
+                {
+                    return false;
+                }
+
+                color = Color.FromArgb(255, (rgb >> 16) & 0xFF, (rgb >> 8) & 0xFF, rgb & 0xFF);
+                return true;
+            }
+
+            private static string FormatHexColor(Color color) =>
+                $"#{color.R:X2}{color.G:X2}{color.B:X2}";
+        }
     }
 
     public partial class UnlimitedSpawns : IPluginConfig<PluginConfig>
@@ -80,12 +196,29 @@ namespace UnlimitedSpawns
         public void OnConfigParsed(PluginConfig config)
         {
             Config = config;
-            Config.Update();
+            Config.Normalize();
+
             _separationDistanceSquared = Config.SeparationDistance * Config.SeparationDistance;
             _separationHeight = Config.SeparationHeight;
             _ghostAlpha = ToAlpha(Config.PlayerVisibility);
+            _ghostUseColor = string.Equals(Config.PlayerGhostMode, PluginConfig.GhostModeColor, StringComparison.Ordinal);
+            _ghostColorTint = Config.PlayerColorTint;
+            _terroristGhostColor = Config.TerroristGhostColor;
+            _counterTerroristGhostColor = Config.CounterTerroristGhostColor;
 
             // A config reload while a map is running should take effect immediately.
+            RefreshGhostVisuals();
+
+            // Persist normalized values so invalid colors and clamped numbers are written back.
+            try
+            {
+                Config.Update();
+            }
+            catch (Exception ex)
+            {
+                Logger?.LogWarning(ex, "Failed to persist the normalized UnlimitedSpawns configuration.");
+            }
+
             // On initial startup the spawns have not been filled yet, so the map-start
             // timer picks up the new values instead.
             if (_spawnsFilled)
