@@ -9,7 +9,7 @@
 > [!TIP]
 > Please consider a [donation](https://www.paypal.com/donate/?hosted_button_id=C2AVYKGVP9TRG) when you're using this plugin - it took a long time to build and improve - it only costs you a few dollars and would help me very much!
 
-Extra spawn points in Counter-Strike 2. Maps only come with a few places to spawn and this makes it impossible to play with more players then the mapper originally thought of. This plugin adds more spawn points for both teams and automatically disables collision to avoid getting stuck in one another until they moved away from each other. This plug-in also works with the new Rush game mode where the spawn points do change for each round inside the map.
+Extra spawn points in Counter-Strike 2. Maps only come with a few places to spawn and this makes it impossible to play with more players then the mapper originally thought of. This plugin adds more spawn points for both teams and automatically disables collision to avoid getting stuck in one another until they moved away from each other. Players are faded while collision is disabled so they can see who is still overlapping. This plug-in also works with the new Rush game mode where the spawn points do change for each round inside the map.
 
 ## Installation
 
@@ -37,6 +37,9 @@ Uses `mcr.microsoft.com/dotnet/sdk:10.0` — no project Dockerfile.
 | Key | Default | Meaning |
 | --- | --- | --- |
 | `separation_distance` | `150` | How far (in ingame units) a player must be from every other living player before collision is turned back on |
+| `player_visibility` | `70` | Player visibility percentage (`0`–`100`) while collision is disabled. `100` disables the fade |
+
+When collision is restored, UnlimitedSpawns only restores the player's original alpha if the current alpha is still the one it applied. Visibility changes made by other plugins are left untouched.
 
 ## Credits
 
