@@ -10,10 +10,19 @@ namespace UnlimitedSpawns
         private const int UnlimitedSpawnLimit = -1;
 
         /// <summary>
-        /// Horizontal distance (game units) a ghosted pawn must keep from every other living pawn before player collision is restored.
+        /// Horizontal distance (game units) a ghosted pawn must keep from every other living pawn
+        /// on the same level before player collision is restored.
         /// </summary>
         [JsonPropertyName("separation_distance")]
         public float SeparationDistance { get; set; } = 150f;
+
+        /// <summary>
+        /// Maximum vertical distance (game units) for two pawns to be considered overlapping.
+        /// Pawns further apart vertically (for example on different floors) are ignored by the
+        /// separation check, so they do not keep collision disabled.
+        /// </summary>
+        [JsonPropertyName("separation_height")]
+        public float SeparationHeight { get; set; } = 72f;
 
         /// <summary>
         /// Visibility percentage (0-100) applied while player collision is disabled.
@@ -47,6 +56,11 @@ namespace UnlimitedSpawns
                 SeparationDistance = 1f;
             }
 
+            if (SeparationHeight < 1f)
+            {
+                SeparationHeight = 1f;
+            }
+
             PlayerVisibility = Math.Clamp(PlayerVisibility, 0, 100);
 
             TerroristMaxSpawns = NormalizeSpawnLimit(TerroristMaxSpawns);
@@ -66,6 +80,7 @@ namespace UnlimitedSpawns
             Config = config;
             Config.Update();
             _separationDistanceSquared = Config.SeparationDistance * Config.SeparationDistance;
+            _separationHeight = Config.SeparationHeight;
             _ghostAlpha = ToAlpha(Config.PlayerVisibility);
 
             // A config reload while a map is running should take effect immediately.

@@ -36,7 +36,8 @@ Uses `mcr.microsoft.com/dotnet/sdk:10.0` — no project Dockerfile.
 
 | Key | Default | Meaning |
 | --- | --- | --- |
-| `separation_distance` | `150` | How far (in ingame units) a player must be from every other living player before collision is turned back on |
+| `separation_distance` | `150` | Horizontal distance (in ingame units) a player must keep from every other living player before collision is turned back on |
+| `separation_height` | `72` | Maximum vertical distance (in ingame units) for two players to count as overlapping. Players further apart vertically, such as on different floors, do not keep collision disabled |
 | `player_visibility` | `70` | Player visibility percentage (`0`–`100`) while collision is disabled. `100` disables the fade |
 | `terrorist_max_spawns` | `-1` | Maximum terrorist spawn points. `-1` uses half of `MaxPlayers`, rounded up |
 | `counter_terrorist_max_spawns` | `-1` | Maximum counter-terrorist spawn points. `-1` uses half of `MaxPlayers`, rounded up |

@@ -10,8 +10,9 @@ namespace UnlimitedSpawns
     public partial class UnlimitedSpawns
     {
         private readonly List<Ghost> _ghosts = new();
-        private readonly List<(int Slot, float X, float Y, CCSPlayerPawn Pawn)> _livingSnapshot = new();
+        private readonly List<(int Slot, float X, float Y, float Z, CCSPlayerPawn Pawn)> _livingSnapshot = new();
         private float _separationDistanceSquared = 150f * 150f;
+        private float _separationHeight = 72f;
         private byte _ghostAlpha = ToAlpha(PluginConfig.DefaultPlayerVisibility);
         private static int _collisionRulesChangedOffset = -1;
 
@@ -68,6 +69,7 @@ namespace UnlimitedSpawns
 
             FillLivingSnapshot();
             float separationSquared = _separationDistanceSquared;
+            float separationHeight = _separationHeight;
 
             for (int g = _ghosts.Count - 1; g >= 0; g--)
             {
@@ -88,7 +90,7 @@ namespace UnlimitedSpawns
                     continue;
                 }
 
-                if (IsOverlapping(subject, separationSquared))
+                if (IsOverlapping(subject, separationSquared, separationHeight))
                 {
                     continue;
                 }
@@ -128,7 +130,7 @@ namespace UnlimitedSpawns
                     continue;
                 }
 
-                _livingSnapshot.Add((player.Slot, origin.X, origin.Y, pawn));
+                _livingSnapshot.Add((player.Slot, origin.X, origin.Y, origin.Z, pawn));
             }
         }
 
@@ -145,14 +147,21 @@ namespace UnlimitedSpawns
             return -1;
         }
 
-        private bool IsOverlapping(int subject, float separationSquared)
+        private bool IsOverlapping(int subject, float separationSquared, float separationHeight)
         {
             float sx = _livingSnapshot[subject].X;
             float sy = _livingSnapshot[subject].Y;
+            float sz = _livingSnapshot[subject].Z;
 
             for (int i = 0; i < _livingSnapshot.Count; i++)
             {
                 if (i == subject)
+                {
+                    continue;
+                }
+
+                // Players on a different floor are not at risk of being stuck in each other.
+                if (MathF.Abs(sz - _livingSnapshot[i].Z) >= separationHeight)
                 {
                     continue;
                 }
