@@ -11,7 +11,6 @@ namespace UnlimitedSpawns
     {
         private readonly List<Ghost> _ghosts = new();
         private readonly List<(int Slot, float X, float Y, CCSPlayerPawn Pawn)> _livingSnapshot = new();
-        private bool _ghostChecksEnabled;
         private float _separationDistanceSquared = 150f * 150f;
         private byte _ghostAlpha = ToAlpha(PluginConfig.DefaultPlayerVisibility);
         private static int _collisionRulesChangedOffset = -1;
@@ -48,7 +47,7 @@ namespace UnlimitedSpawns
 
         private void OnTick()
         {
-            if (!_ghostChecksEnabled || _ghosts.Count == 0)
+            if (_ghosts.Count == 0)
             {
                 return;
             }

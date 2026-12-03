@@ -1,7 +1,6 @@
 using CounterStrikeSharp.API;
 using CounterStrikeSharp.API.Core;
 using CounterStrikeSharp.API.Core.Attributes.Registration;
-using CounterStrikeSharp.API.Modules.Cvars;
 using CounterStrikeSharp.API.Modules.Entities.Constants;
 
 namespace UnlimitedSpawns
@@ -23,8 +22,6 @@ namespace UnlimitedSpawns
                 return;
             }
 
-            // Mid-round reload: freeze already ended (or never applies).
-            _ghostChecksEnabled = true;
             ApplyMaxTeamPlayers();
             EnsureSpawns();
         }
@@ -42,7 +39,6 @@ namespace UnlimitedSpawns
         [GameEventHandler]
         public HookResult OnRoundEnd(EventRoundEnd @event, GameEventInfo info)
         {
-            _ghostChecksEnabled = false;
             Server.NextFrame(FollowMovedParentSpawns);
             return HookResult.Continue;
         }
@@ -50,30 +46,9 @@ namespace UnlimitedSpawns
         [GameEventHandler]
         public HookResult OnRoundStart(EventRoundStart @event, GameEventInfo info)
         {
-            // mp_freezetime 0: round_freeze_end is unreliable — enable checks on round start.
-            _ghostChecksEnabled = GetFreezeTime() <= 0;
-            if (_ghostChecksEnabled)
-            {
-                Server.NextFrame(ProcessGhosts);
-            }
-
             ApplyMaxTeamPlayers();
             UpdateSpawnQuota();
             return HookResult.Continue;
-        }
-
-        [GameEventHandler]
-        public HookResult OnRoundFreezeEnd(EventRoundFreezeEnd @event, GameEventInfo info)
-        {
-            _ghostChecksEnabled = true;
-            Server.NextFrame(ProcessGhosts);
-            return HookResult.Continue;
-        }
-
-        private static int GetFreezeTime()
-        {
-            ConVar? freezeTime = ConVar.Find("mp_freezetime");
-            return freezeTime?.GetPrimitiveValue<int>() ?? 0;
         }
 
         [GameEventHandler(HookMode.Post)]
@@ -116,7 +91,6 @@ namespace UnlimitedSpawns
 
         private void OnMapEnd()
         {
-            _ghostChecksEnabled = false;
             _spawnsFilled = false;
             _spawnFillAttempts = 0;
             ClearGhosts();

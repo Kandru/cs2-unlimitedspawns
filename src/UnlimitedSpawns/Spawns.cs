@@ -31,7 +31,6 @@ namespace UnlimitedSpawns
 
         private void OnMapStart(string mapName)
         {
-            _ghostChecksEnabled = false;
             _customSpawns.Clear();
             // Map entities need time to exist; hibernation must be off or the timer never fires.
             EnsureSpawns(delaySeconds: 3.0f);
