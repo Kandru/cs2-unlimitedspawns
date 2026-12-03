@@ -1,5 +1,6 @@
 using System.Drawing;
 using System.Globalization;
+using System.Text.Json;
 using System.Text.Json.Serialization;
 using CounterStrikeSharp.API.Core;
 using CounterStrikeSharp.API.Modules.Extensions;
@@ -59,6 +60,7 @@ namespace UnlimitedSpawns
         /// Invalid values fall back to the default and are written back to the config.
         /// </summary>
         [JsonPropertyName("terrorist_ghost_color")]
+        [JsonConverter(typeof(HexColorJsonConverter))]
         public string TerroristGhostColor { get; set; } = DefaultTerroristGhostColorHex;
 
         /// <summary>
@@ -66,6 +68,7 @@ namespace UnlimitedSpawns
         /// Invalid values fall back to the default and are written back to the config.
         /// </summary>
         [JsonPropertyName("counter_terrorist_ghost_color")]
+        [JsonConverter(typeof(HexColorJsonConverter))]
         public string CounterTerroristGhostColor { get; set; } = DefaultCounterTerroristGhostColorHex;
 
         /// <summary>
@@ -128,6 +131,27 @@ namespace UnlimitedSpawns
 
         private static int NormalizeSpawnLimit(int value) =>
             value < 0 ? UnlimitedSpawnLimit : value;
+
+        /// <summary>
+        /// Keeps non-string JSON values from aborting config deserialization. The empty
+        /// string is invalid, so <see cref="Normalize"/> applies the default color.
+        /// </summary>
+        public sealed class HexColorJsonConverter : JsonConverter<string>
+        {
+            public override string Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+            {
+                if (reader.TokenType == JsonTokenType.String)
+                {
+                    return reader.GetString() ?? string.Empty;
+                }
+
+                reader.Skip();
+                return string.Empty;
+            }
+
+            public override void Write(Utf8JsonWriter writer, string value, JsonSerializerOptions options) =>
+                writer.WriteStringValue(value);
+        }
 
         /// <summary>
         /// Parse a #RRGGBB or RRGGBB color string. Whitespace and the leading # are optional.
