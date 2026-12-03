@@ -97,7 +97,7 @@ namespace UnlimitedSpawns
         {
             _spawnsFilled = false;
             _spawnFillAttempts = 0;
-            ClearGhosts();
+            _ghosts.Clear();
             ClearCustomSpawns();
             RestoreHibernate();
         }

@@ -6,6 +6,8 @@ namespace UnlimitedSpawns
     public class PluginConfig : BasePluginConfig
     {
         public const int DefaultPlayerVisibility = 70;
+        public const float DefaultSeparationDistance = 150f;
+        public const float DefaultSeparationHeight = 72f;
 
         private const int UnlimitedSpawnLimit = -1;
 
@@ -14,7 +16,7 @@ namespace UnlimitedSpawns
         /// on the same level before player collision is restored.
         /// </summary>
         [JsonPropertyName("separation_distance")]
-        public float SeparationDistance { get; set; } = 150f;
+        public float SeparationDistance { get; set; } = DefaultSeparationDistance;
 
         /// <summary>
         /// Maximum vertical distance (game units) for two pawns to be considered overlapping.
@@ -22,7 +24,7 @@ namespace UnlimitedSpawns
         /// separation check, so they do not keep collision disabled.
         /// </summary>
         [JsonPropertyName("separation_height")]
-        public float SeparationHeight { get; set; } = 72f;
+        public float SeparationHeight { get; set; } = DefaultSeparationHeight;
 
         /// <summary>
         /// Visibility percentage (0-100) applied while player collision is disabled.

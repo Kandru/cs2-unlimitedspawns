@@ -10,13 +10,16 @@ namespace UnlimitedSpawns
     public partial class UnlimitedSpawns
     {
         private readonly List<Ghost> _ghosts = new();
-        private readonly List<(int Slot, float X, float Y, float Z, CCSPlayerPawn Pawn)> _livingSnapshot = new();
-        private float _separationDistanceSquared = 150f * 150f;
-        private float _separationHeight = 72f;
+        private readonly List<LivingPawn> _livingSnapshot = new();
+        private float _separationDistanceSquared =
+            PluginConfig.DefaultSeparationDistance * PluginConfig.DefaultSeparationDistance;
+        private float _separationHeight = PluginConfig.DefaultSeparationHeight;
         private byte _ghostAlpha = ToAlpha(PluginConfig.DefaultPlayerVisibility);
         private static int _collisionRulesChangedOffset = -1;
 
         private readonly record struct Ghost(int Slot, byte AppliedAlpha);
+
+        private readonly record struct LivingPawn(int Slot, float X, float Y, float Z, CCSPlayerPawn Pawn);
 
         private static byte ToAlpha(int visibility) =>
             (byte)Math.Round(visibility * 255.0 / 100.0, MidpointRounding.AwayFromZero);
@@ -44,29 +47,32 @@ namespace UnlimitedSpawns
             _ghosts.Add(new Ghost(slot, appliedAlpha));
         }
 
-        private void ClearGhosts() => _ghosts.Clear();
-
         /// <summary>
         /// Restore collision and visibility for all tracked ghosts before the plugin stops.
         /// Without this, a hot reload or unload would leave those players non-solid until respawn.
         /// </summary>
         private void RestoreGhosts()
         {
-            for (int i = 0; i < _ghosts.Count; i++)
+            foreach (Ghost ghost in _ghosts)
             {
-                Ghost ghost = _ghosts[i];
-                if (!TryGetAlivePawn(ghost.Slot, out CCSPlayerPawn? pawn) || pawn == null)
+                if (TryGetAlivePawn(ghost.Slot, out CCSPlayerPawn? pawn) && pawn != null)
                 {
-                    continue;
-                }
-
-                if (SetCollisionGroup(pawn, CollisionGroup.COLLISION_GROUP_PLAYER))
-                {
-                    RestorePlayerAlpha(pawn, ghost.AppliedAlpha);
+                    TryRestoreGhost(ghost, pawn);
                 }
             }
 
             _ghosts.Clear();
+        }
+
+        private static bool TryRestoreGhost(Ghost ghost, CCSPlayerPawn pawn)
+        {
+            if (!SetCollisionGroup(pawn, CollisionGroup.COLLISION_GROUP_PLAYER))
+            {
+                return false;
+            }
+
+            RestorePlayerAlpha(pawn, ghost.AppliedAlpha);
+            return true;
         }
 
         private void OnTick()
@@ -85,11 +91,6 @@ namespace UnlimitedSpawns
         /// </summary>
         private void ProcessGhosts()
         {
-            if (_ghosts.Count == 0)
-            {
-                return;
-            }
-
             FillLivingSnapshot();
             float separationSquared = _separationDistanceSquared;
             float separationHeight = _separationHeight;
@@ -97,17 +98,16 @@ namespace UnlimitedSpawns
             for (int g = _ghosts.Count - 1; g >= 0; g--)
             {
                 Ghost ghost = _ghosts[g];
-
-                // Dead or disconnected players are ghosted again when they respawn.
-                if (!IsPlayerAlive(ghost.Slot))
-                {
-                    _ghosts.RemoveAt(g);
-                    continue;
-                }
-
                 int subject = IndexOfSlot(ghost.Slot);
+
                 if (subject < 0)
                 {
+                    // Dead or disconnected players are re-ghosted when they respawn.
+                    if (GetAlivePlayer(ghost.Slot) == null)
+                    {
+                        _ghosts.RemoveAt(g);
+                    }
+
                     // Alive, but the pawn transform is temporarily unavailable. Keep the ghost
                     // and retry next tick instead of leaving the player permanently non-solid.
                     continue;
@@ -119,13 +119,12 @@ namespace UnlimitedSpawns
                 }
 
                 CCSPlayerPawn pawn = _livingSnapshot[subject].Pawn;
-                if (!SetCollisionGroup(pawn, CollisionGroup.COLLISION_GROUP_PLAYER))
+                if (!TryRestoreGhost(ghost, pawn))
                 {
-                    // Collision data is not readable yet; retry instead of dropping the ghost.
+                    // Collision data is not readable yet; retry next tick.
                     continue;
                 }
 
-                RestorePlayerAlpha(pawn, ghost.AppliedAlpha);
                 _ghosts.RemoveAt(g);
             }
         }
@@ -153,7 +152,7 @@ namespace UnlimitedSpawns
                     continue;
                 }
 
-                _livingSnapshot.Add((player.Slot, origin.X, origin.Y, origin.Z, pawn));
+                _livingSnapshot.Add(new LivingPawn(player.Slot, origin.X, origin.Y, origin.Z, pawn));
             }
         }
 
@@ -172,9 +171,7 @@ namespace UnlimitedSpawns
 
         private bool IsOverlapping(int subject, float separationSquared, float separationHeight)
         {
-            float sx = _livingSnapshot[subject].X;
-            float sy = _livingSnapshot[subject].Y;
-            float sz = _livingSnapshot[subject].Z;
+            LivingPawn source = _livingSnapshot[subject];
 
             for (int i = 0; i < _livingSnapshot.Count; i++)
             {
@@ -183,14 +180,16 @@ namespace UnlimitedSpawns
                     continue;
                 }
 
+                LivingPawn other = _livingSnapshot[i];
+
                 // Players on a different floor are not at risk of being stuck in each other.
-                if (MathF.Abs(sz - _livingSnapshot[i].Z) >= separationHeight)
+                if (MathF.Abs(source.Z - other.Z) >= separationHeight)
                 {
                     continue;
                 }
 
-                float dx = sx - _livingSnapshot[i].X;
-                float dy = sy - _livingSnapshot[i].Y;
+                float dx = source.X - other.X;
+                float dy = source.Y - other.Y;
                 if ((dx * dx) + (dy * dy) < separationSquared)
                 {
                     return true;
@@ -200,17 +199,17 @@ namespace UnlimitedSpawns
             return false;
         }
 
-        private static bool IsPlayerAlive(int slot)
+        private static CCSPlayerController? GetAlivePlayer(int slot)
         {
             CCSPlayerController? player = Utilities.GetPlayerFromSlot(slot);
-            return player != null && player.IsValid && player.PawnIsAlive;
+            return player != null && player.IsValid && player.PawnIsAlive ? player : null;
         }
 
         private static bool TryGetAlivePawn(int slot, out CCSPlayerPawn? pawn)
         {
             pawn = null;
-            CCSPlayerController? player = Utilities.GetPlayerFromSlot(slot);
-            if (player == null || !player.IsValid || !player.PawnIsAlive)
+            CCSPlayerController? player = GetAlivePlayer(slot);
+            if (player == null)
             {
                 return false;
             }
