@@ -6,7 +6,8 @@ namespace UnlimitedSpawns
     public class PluginConfig : BasePluginConfig
     {
         public const int DefaultPlayerVisibility = 70;
-        public const int UnlimitedSpawnLimit = -1;
+
+        private const int UnlimitedSpawnLimit = -1;
 
         /// <summary>
         /// Horizontal distance (game units) a ghosted pawn must keep from every other living pawn before player collision is restored.
@@ -48,16 +49,12 @@ namespace UnlimitedSpawns
 
             PlayerVisibility = Math.Clamp(PlayerVisibility, 0, 100);
 
-            if (TerroristMaxSpawns < 0)
-            {
-                TerroristMaxSpawns = UnlimitedSpawnLimit;
-            }
-
-            if (CounterTerroristMaxSpawns < 0)
-            {
-                CounterTerroristMaxSpawns = UnlimitedSpawnLimit;
-            }
+            TerroristMaxSpawns = NormalizeSpawnLimit(TerroristMaxSpawns);
+            CounterTerroristMaxSpawns = NormalizeSpawnLimit(CounterTerroristMaxSpawns);
         }
+
+        private static int NormalizeSpawnLimit(int value) =>
+            value < 0 ? UnlimitedSpawnLimit : value;
     }
 
     public partial class UnlimitedSpawns : IPluginConfig<PluginConfig>
@@ -77,7 +74,11 @@ namespace UnlimitedSpawns
             if (_spawnsFilled)
             {
                 ApplyMaxTeamPlayers();
-                EnsureSpawns();
+
+                if (TerroristSpawnTarget != _filledTargetT || CounterTerroristSpawnTarget != _filledTargetCt)
+                {
+                    EnsureSpawns();
+                }
             }
         }
     }

@@ -12,6 +12,8 @@ namespace UnlimitedSpawns
 
         private bool _spawnsFilled;
         private int _spawnFillAttempts;
+        private int _filledTargetT;
+        private int _filledTargetCt;
         private readonly List<CustomSpawnEntry> _customSpawns = new();
 
         private sealed class CustomSpawnEntry
@@ -66,6 +68,11 @@ namespace UnlimitedSpawns
                 return;
             }
 
+            int targetT = TerroristSpawnTarget;
+            int targetCt = CounterTerroristSpawnTarget;
+            _filledTargetT = targetT;
+            _filledTargetCt = targetCt;
+
             int mapT = CountMapSpawns(TerroristSpawnDesigner);
             int mapCt = CountMapSpawns(CtSpawnDesigner);
 
@@ -89,21 +96,9 @@ namespace UnlimitedSpawns
             RemoveExistingCustomSpawnEntities();
             _customSpawns.Clear();
 
-            int targetT = TerroristSpawnTarget;
-            int targetCt = CounterTerroristSpawnTarget;
-            int createdT = 0;
-            int createdCt = 0;
-
             // Never remove map spawns. Only add custom spawns while the map is below the limit.
-            if (targetT > mapT)
-            {
-                createdT = AddMissingSpawns(CollectMapTemplates(TerroristSpawnDesigner), mapT, CsTeam.Terrorist, targetT);
-            }
-
-            if (targetCt > mapCt)
-            {
-                createdCt = AddMissingSpawns(CollectMapTemplates(CtSpawnDesigner), mapCt, CsTeam.CounterTerrorist, targetCt);
-            }
+            int createdT = AddCustomSpawnsIfNeeded(CsTeam.Terrorist, mapT, targetT);
+            int createdCt = AddCustomSpawnsIfNeeded(CsTeam.CounterTerrorist, mapCt, targetCt);
 
             _spawnsFilled = true;
             UpdateSpawnQuota();
@@ -204,6 +199,13 @@ namespace UnlimitedSpawns
 
         private static string DesignerNameFor(CsTeam team) =>
             team == CsTeam.Terrorist ? TerroristSpawnDesigner : CtSpawnDesigner;
+
+        private int AddCustomSpawnsIfNeeded(CsTeam team, int currentCount, int targetCount)
+        {
+            return targetCount <= currentCount
+                ? 0
+                : AddMissingSpawns(CollectMapTemplates(DesignerNameFor(team)), currentCount, team, targetCount);
+        }
 
         /// <summary>
         /// Add only the missing amount of spawn entities, distributed evenly across unique map spawns.
