@@ -61,40 +61,45 @@ namespace UnlimitedSpawns
         /// </summary>
         private void ProcessGhosts()
         {
-            int ghostCount = _ghosts.Count;
-            if (ghostCount == 0)
+            if (_ghosts.Count == 0)
             {
                 return;
             }
 
             FillLivingSnapshot();
-            int livingCount = _livingSnapshot.Count;
-            if (livingCount == 0)
-            {
-                _ghosts.Clear();
-                return;
-            }
-
             float separationSquared = _separationDistanceSquared;
 
-            for (int g = ghostCount - 1; g >= 0; g--)
+            for (int g = _ghosts.Count - 1; g >= 0; g--)
             {
                 Ghost ghost = _ghosts[g];
-                int subject = IndexOfSlot(ghost.Slot);
-                if (subject < 0)
+
+                // Dead or disconnected players are ghosted again when they respawn.
+                if (!IsPlayerAlive(ghost.Slot))
                 {
                     _ghosts.RemoveAt(g);
                     continue;
                 }
 
-                // Alone on the server: nothing to overlap with.
-                if (livingCount > 1 && IsOverlapping(subject, separationSquared))
+                int subject = IndexOfSlot(ghost.Slot);
+                if (subject < 0)
+                {
+                    // Alive, but the pawn transform is temporarily unavailable. Keep the ghost
+                    // and retry next tick instead of leaving the player permanently non-solid.
+                    continue;
+                }
+
+                if (IsOverlapping(subject, separationSquared))
                 {
                     continue;
                 }
 
                 CCSPlayerPawn pawn = _livingSnapshot[subject].Pawn;
-                SetCollisionGroup(pawn, CollisionGroup.COLLISION_GROUP_PLAYER);
+                if (!SetCollisionGroup(pawn, CollisionGroup.COLLISION_GROUP_PLAYER))
+                {
+                    // Collision data is not readable yet; retry instead of dropping the ghost.
+                    continue;
+                }
+
                 RestorePlayerAlpha(pawn, ghost.AppliedAlpha);
                 _ghosts.RemoveAt(g);
             }
@@ -112,7 +117,7 @@ namespace UnlimitedSpawns
                 }
 
                 CCSPlayerPawn? pawn = player.PlayerPawn.Value;
-                if (pawn == null || !pawn.IsValid || pawn.LifeState != (byte)LifeState_t.LIFE_ALIVE || pawn.Collision == null)
+                if (pawn == null || !pawn.IsValid || pawn.LifeState != (byte)LifeState_t.LIFE_ALIVE)
                 {
                     continue;
                 }
@@ -163,6 +168,12 @@ namespace UnlimitedSpawns
             return false;
         }
 
+        private static bool IsPlayerAlive(int slot)
+        {
+            CCSPlayerController? player = Utilities.GetPlayerFromSlot(slot);
+            return player != null && player.IsValid && player.PawnIsAlive;
+        }
+
         private static bool TryGetAlivePawn(int slot, out CCSPlayerPawn? pawn)
         {
             pawn = null;
@@ -210,11 +221,11 @@ namespace UnlimitedSpawns
             Utilities.SetStateChanged(pawn, "CBaseModelEntity", "m_clrRender");
         }
 
-        private static void SetCollisionGroup(CCSPlayerPawn pawn, CollisionGroup group)
+        private static bool SetCollisionGroup(CCSPlayerPawn pawn, CollisionGroup group)
         {
             if (!pawn.IsValid || pawn.Collision == null)
             {
-                return;
+                return false;
             }
 
             if (_collisionRulesChangedOffset < 0)
@@ -226,6 +237,7 @@ namespace UnlimitedSpawns
             pawn.Collision.CollisionGroup = groupByte;
             pawn.Collision.CollisionAttribute.CollisionGroup = groupByte;
             new VirtualFunctionVoid<nint>(pawn.Handle, _collisionRulesChangedOffset).Invoke(pawn.Handle);
+            return true;
         }
     }
 }

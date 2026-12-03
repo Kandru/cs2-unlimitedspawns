@@ -68,7 +68,11 @@ namespace UnlimitedSpawns
                     return;
                 }
 
-                SetCollisionGroup(pawn, CollisionGroup.COLLISION_GROUP_DISSOLVING);
+                if (!SetCollisionGroup(pawn, CollisionGroup.COLLISION_GROUP_DISSOLVING))
+                {
+                    return;
+                }
+
                 TrackGhost(slot, pawn);
             });
 
