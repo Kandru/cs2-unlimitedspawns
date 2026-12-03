@@ -11,13 +11,14 @@ namespace UnlimitedSpawns
     public class PluginConfig : BasePluginConfig
     {
         public const int DefaultPlayerVisibility = 70;
-        public const int DefaultPlayerColorTint = 30;
+        public const int DefaultPlayerColorTint = 80;
         public const float DefaultSeparationDistance = 150f;
         public const float DefaultSeparationHeight = 72f;
 
         public const string GhostModeColor = "color";
         public const string GhostModeInvisible = "invisible";
         public const string GhostModeGlow = "glow";
+        public const string DefaultGhostMode = GhostModeGlow;
 
         public const string DefaultTerroristGhostColorHex = "#F0A848";
         public const string DefaultCounterTerroristGhostColorHex = "#4A6F9B";
@@ -51,7 +52,7 @@ namespace UnlimitedSpawns
         /// team-colored glow that is only visible to teammates.
         /// </summary>
         [JsonPropertyName("player_ghost_mode")]
-        public string PlayerGhostMode { get; set; } = GhostModeColor;
+        public string PlayerGhostMode { get; set; } = DefaultGhostMode;
 
         /// <summary>
         /// Strength (0-100) of the team-color tint applied while collision is disabled.
@@ -118,9 +119,9 @@ namespace UnlimitedSpawns
 
             PlayerGhostMode = (PlayerGhostMode ?? string.Empty).Trim().ToLowerInvariant() switch
             {
+                GhostModeColor => GhostModeColor,
                 GhostModeInvisible => GhostModeInvisible,
-                GhostModeGlow => GhostModeGlow,
-                _ => GhostModeColor,
+                _ => DefaultGhostMode,
             };
 
             PlayerColorTint = Math.Clamp(PlayerColorTint, 0, 100);
@@ -208,9 +209,9 @@ namespace UnlimitedSpawns
             _ghostAlpha = ToAlpha(Config.PlayerVisibility);
             _ghostMode = Config.PlayerGhostMode switch
             {
+                PluginConfig.GhostModeColor => GhostVisualMode.Color,
                 PluginConfig.GhostModeInvisible => GhostVisualMode.Invisible,
-                PluginConfig.GhostModeGlow => GhostVisualMode.Glow,
-                _ => GhostVisualMode.Color,
+                _ => GhostVisualMode.Glow,
             };
             _ghostColorTint = Config.PlayerColorTint;
             _terroristGhostColor = PluginConfig.ParseHexColorOrDefault(
