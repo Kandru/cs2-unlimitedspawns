@@ -362,7 +362,7 @@ namespace UnlimitedSpawns
         }
 
         private static byte Blend(byte source, byte tint, float amount) =>
-            (byte)Math.Round(source + ((tint - source) * amount), MidpointRounding.AwayFromZero);
+            (byte)MathF.Round(source + ((tint - source) * amount), MidpointRounding.AwayFromZero);
 
         private static void SetPlayerRender(CCSPlayerPawn pawn, Color render)
         {

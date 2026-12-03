@@ -139,7 +139,7 @@ namespace UnlimitedSpawns
         /// Keeps non-string JSON values from aborting config deserialization. The empty
         /// string is invalid, so <see cref="Normalize"/> applies the default color.
         /// </summary>
-        public sealed class HexColorJsonConverter : JsonConverter<string>
+        private sealed class HexColorJsonConverter : JsonConverter<string>
         {
             public override string Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
             {
