@@ -38,8 +38,8 @@ namespace UnlimitedSpawns
         private void ClearCustomSpawns() => _customSpawns.Clear();
 
         /// <summary>
-        /// Count current T/CT spawn entities and create only the missing ones up to MaxPlayers/2.
-        /// Used on map start (delayed) and on plugin hot-reload (immediate).
+        /// Count current T/CT spawn entities and create only the missing ones up to the configured
+        /// per-team limits. Used on map start (delayed) and on plugin hot-reload (immediate).
         /// </summary>
         private void EnsureSpawns(float delaySeconds = 0f)
         {
@@ -89,14 +89,20 @@ namespace UnlimitedSpawns
             RemoveExistingCustomSpawnEntities();
             _customSpawns.Clear();
 
-            int targetPerTeam = Server.MaxPlayers / 2;
+            int targetT = TerroristSpawnTarget;
+            int targetCt = CounterTerroristSpawnTarget;
             int createdT = 0;
             int createdCt = 0;
 
-            if (targetPerTeam > 0)
+            // Never remove map spawns. Only add custom spawns while the map is below the limit.
+            if (targetT > mapT)
             {
-                createdT = AddMissingSpawns(CollectMapTemplates(TerroristSpawnDesigner), mapT, CsTeam.Terrorist, targetPerTeam);
-                createdCt = AddMissingSpawns(CollectMapTemplates(CtSpawnDesigner), mapCt, CsTeam.CounterTerrorist, targetPerTeam);
+                createdT = AddMissingSpawns(CollectMapTemplates(TerroristSpawnDesigner), mapT, CsTeam.Terrorist, targetT);
+            }
+
+            if (targetCt > mapCt)
+            {
+                createdCt = AddMissingSpawns(CollectMapTemplates(CtSpawnDesigner), mapCt, CsTeam.CounterTerrorist, targetCt);
             }
 
             _spawnsFilled = true;
@@ -106,14 +112,14 @@ namespace UnlimitedSpawns
             if (createdT == 0 && createdCt == 0)
             {
                 Console.WriteLine(
-                    $"[UnlimitedSpawns] Spawn check OK — map T={mapT} CT={mapCt} " +
-                    $"(target {targetPerTeam} per team, MaxPlayers={Server.MaxPlayers}).");
+                    $"[UnlimitedSpawns] Spawn check OK — map T={mapT}/{targetT} CT={mapCt}/{targetCt} " +
+                    $"(MaxPlayers={Server.MaxPlayers}).");
                 return;
             }
 
             Console.WriteLine(
-                $"[UnlimitedSpawns] Added missing spawns — map T={mapT}+{createdT} CT={mapCt}+{createdCt} " +
-                $"(target {targetPerTeam} per team, MaxPlayers={Server.MaxPlayers}).");
+                $"[UnlimitedSpawns] Added missing spawns — T {mapT}+{createdT}/{targetT} " +
+                $"CT {mapCt}+{createdCt}/{targetCt} (MaxPlayers={Server.MaxPlayers}).");
         }
 
         private static void RemoveExistingCustomSpawnEntities()

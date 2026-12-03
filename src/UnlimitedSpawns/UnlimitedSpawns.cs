@@ -10,7 +10,7 @@ namespace UnlimitedSpawns
     {
         public override string ModuleName => "UnlimitedSpawns";
         public override string ModuleAuthor => "Kalle <kalle@kandru.de>";
-        public override string ModuleDescription => "Fill map spawns to MaxPlayers/2 per team, fade players and disable collision until they are clear";
+        public override string ModuleDescription => "Add spawns up to per-team limits, enforce team sizes, fade players and disable collision until they are clear";
 
         public override void Load(bool hotReload)
         {
@@ -25,6 +25,7 @@ namespace UnlimitedSpawns
 
             // Mid-round reload: freeze already ended (or never applies).
             _ghostChecksEnabled = true;
+            ApplyMaxTeamPlayers();
             EnsureSpawns();
         }
 
@@ -56,6 +57,7 @@ namespace UnlimitedSpawns
                 Server.NextFrame(ProcessGhosts);
             }
 
+            ApplyMaxTeamPlayers();
             UpdateSpawnQuota();
             return HookResult.Continue;
         }

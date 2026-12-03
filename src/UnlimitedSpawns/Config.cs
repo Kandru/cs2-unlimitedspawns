@@ -6,6 +6,7 @@ namespace UnlimitedSpawns
     public class PluginConfig : BasePluginConfig
     {
         public const int DefaultPlayerVisibility = 70;
+        public const int UnlimitedSpawnLimit = -1;
 
         /// <summary>
         /// Horizontal distance (game units) a ghosted pawn must keep from every other living pawn before player collision is restored.
@@ -20,6 +21,24 @@ namespace UnlimitedSpawns
         [JsonPropertyName("player_visibility")]
         public int PlayerVisibility { get; set; } = DefaultPlayerVisibility;
 
+        /// <summary>
+        /// Maximum number of terrorist spawn points. A negative value uses half of the server's max players.
+        /// </summary>
+        [JsonPropertyName("terrorist_max_spawns")]
+        public int TerroristMaxSpawns { get; set; } = UnlimitedSpawnLimit;
+
+        /// <summary>
+        /// Maximum number of counter-terrorist spawn points. A negative value uses half of the server's max players.
+        /// </summary>
+        [JsonPropertyName("counter_terrorist_max_spawns")]
+        public int CounterTerroristMaxSpawns { get; set; } = UnlimitedSpawnLimit;
+
+        /// <summary>
+        /// When enabled, the resolved spawn limits are also applied to the game rules team size limits.
+        /// </summary>
+        [JsonPropertyName("override_max_team_players")]
+        public bool OverrideMaxTeamPlayers { get; set; } = true;
+
         public void Update()
         {
             if (SeparationDistance < 1f)
@@ -28,6 +47,16 @@ namespace UnlimitedSpawns
             }
 
             PlayerVisibility = Math.Clamp(PlayerVisibility, 0, 100);
+
+            if (TerroristMaxSpawns < 0)
+            {
+                TerroristMaxSpawns = UnlimitedSpawnLimit;
+            }
+
+            if (CounterTerroristMaxSpawns < 0)
+            {
+                CounterTerroristMaxSpawns = UnlimitedSpawnLimit;
+            }
         }
     }
 
@@ -41,6 +70,15 @@ namespace UnlimitedSpawns
             Config.Update();
             _separationDistanceSquared = Config.SeparationDistance * Config.SeparationDistance;
             _ghostAlpha = ToAlpha(Config.PlayerVisibility);
+
+            // A config reload while a map is running should take effect immediately.
+            // On initial startup the spawns have not been filled yet, so the map-start
+            // timer picks up the new values instead.
+            if (_spawnsFilled)
+            {
+                ApplyMaxTeamPlayers();
+                EnsureSpawns();
+            }
         }
     }
 }
