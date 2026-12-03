@@ -46,6 +46,29 @@ namespace UnlimitedSpawns
 
         private void ClearGhosts() => _ghosts.Clear();
 
+        /// <summary>
+        /// Restore collision and visibility for all tracked ghosts before the plugin stops.
+        /// Without this, a hot reload or unload would leave those players non-solid until respawn.
+        /// </summary>
+        private void RestoreGhosts()
+        {
+            for (int i = 0; i < _ghosts.Count; i++)
+            {
+                Ghost ghost = _ghosts[i];
+                if (!TryGetAlivePawn(ghost.Slot, out CCSPlayerPawn? pawn) || pawn == null)
+                {
+                    continue;
+                }
+
+                if (SetCollisionGroup(pawn, CollisionGroup.COLLISION_GROUP_PLAYER))
+                {
+                    RestorePlayerAlpha(pawn, ghost.AppliedAlpha);
+                }
+            }
+
+            _ghosts.Clear();
+        }
+
         private void OnTick()
         {
             if (_ghosts.Count == 0)

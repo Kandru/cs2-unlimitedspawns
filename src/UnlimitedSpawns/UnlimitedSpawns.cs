@@ -31,7 +31,7 @@ namespace UnlimitedSpawns
             RemoveListener<Listeners.OnMapStart>(OnMapStart);
             RemoveListener<Listeners.OnTick>(OnTick);
             RemoveListener<Listeners.OnMapEnd>(OnMapEnd);
-            ClearGhosts();
+            RestoreGhosts();
             ClearCustomSpawns();
             RestoreHibernate();
         }
