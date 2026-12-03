@@ -39,7 +39,7 @@ Uses `mcr.microsoft.com/dotnet/sdk:10.0` — no project Dockerfile.
 | `separation_distance` | `150` | How far (in ingame units) a player must be from every other living player before collision is turned back on |
 | `player_visibility` | `70` | Player visibility percentage (`0`–`100`) while collision is disabled. `100` disables the fade |
 
-When collision is restored, UnlimitedSpawns only restores the player's original alpha if the current alpha is still the one it applied. Visibility changes made by other plugins are left untouched.
+When collision is restored, UnlimitedSpawns only restores visibility to `100%` if the current alpha is still the one it applied. Visibility changes made by other plugins are left untouched.
 
 ## Credits
 

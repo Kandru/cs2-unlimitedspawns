@@ -16,42 +16,32 @@ namespace UnlimitedSpawns
         private byte _ghostAlpha = ToAlpha(PluginConfig.DefaultPlayerVisibility);
         private static int _collisionRulesChangedOffset = -1;
 
-        private readonly record struct Ghost(int Slot, byte OriginalAlpha, byte AppliedAlpha);
+        private readonly record struct Ghost(int Slot, byte AppliedAlpha);
 
         private static byte ToAlpha(int visibility) =>
             (byte)Math.Round(visibility * 255.0 / 100.0, MidpointRounding.AwayFromZero);
 
         /// <summary>
-        /// Fade a freshly spawned pawn and remember its pre-ghost alpha so collision
-        /// restoration can only undo the fade if no other plugin changed it.
+        /// Fade a freshly spawned pawn and remember the alpha that was applied.
         /// </summary>
         private void TrackGhost(int slot, CCSPlayerPawn pawn)
         {
-            byte currentAlpha = pawn.Render.A;
-            byte originalAlpha = currentAlpha;
             byte appliedAlpha = _ghostAlpha;
+            if (appliedAlpha < 255)
+            {
+                SetPlayerAlpha(pawn, appliedAlpha);
+            }
 
             for (int i = 0; i < _ghosts.Count; i++)
             {
-                Ghost existing = _ghosts[i];
-                if (existing.Slot != slot)
+                if (_ghosts[i].Slot == slot)
                 {
-                    continue;
+                    _ghosts[i] = new Ghost(slot, appliedAlpha);
+                    return;
                 }
-
-                // A repeated spawn event for the same pawn must not treat our fade as the original alpha.
-                if (currentAlpha == existing.AppliedAlpha)
-                {
-                    originalAlpha = existing.OriginalAlpha;
-                }
-
-                _ghosts[i] = new Ghost(slot, originalAlpha, appliedAlpha);
-                ApplyGhostAlpha(pawn, currentAlpha, originalAlpha, appliedAlpha);
-                return;
             }
 
-            _ghosts.Add(new Ghost(slot, originalAlpha, appliedAlpha));
-            ApplyGhostAlpha(pawn, currentAlpha, originalAlpha, appliedAlpha);
+            _ghosts.Add(new Ghost(slot, appliedAlpha));
         }
 
         private void ClearGhosts() => _ghosts.Clear();
@@ -106,7 +96,7 @@ namespace UnlimitedSpawns
 
                 CCSPlayerPawn pawn = _livingSnapshot[subject].Pawn;
                 SetCollisionGroup(pawn, CollisionGroup.COLLISION_GROUP_PLAYER);
-                RestorePlayerAlpha(pawn, ghost);
+                RestorePlayerAlpha(pawn, ghost.AppliedAlpha);
                 _ghosts.RemoveAt(g);
             }
         }
@@ -193,30 +183,15 @@ namespace UnlimitedSpawns
             return true;
         }
 
-        private static void ApplyGhostAlpha(CCSPlayerPawn pawn, byte currentAlpha, byte originalAlpha, byte appliedAlpha)
-        {
-            if (appliedAlpha < 255)
-            {
-                SetPlayerAlpha(pawn, appliedAlpha);
-                return;
-            }
-
-            // Visibility is disabled; undo a fade left behind by an earlier config value.
-            if (currentAlpha != originalAlpha)
-            {
-                SetPlayerAlpha(pawn, originalAlpha);
-            }
-        }
-
-        private static void RestorePlayerAlpha(CCSPlayerPawn pawn, Ghost ghost)
+        private static void RestorePlayerAlpha(CCSPlayerPawn pawn, byte appliedAlpha)
         {
             // Only undo the fade if the current alpha is still the one we applied.
-            if (ghost.AppliedAlpha == 255 || !pawn.IsValid || pawn.Render.A != ghost.AppliedAlpha)
+            if (appliedAlpha == 255 || !pawn.IsValid || pawn.Render.A != appliedAlpha)
             {
                 return;
             }
 
-            SetPlayerAlpha(pawn, ghost.OriginalAlpha);
+            SetPlayerAlpha(pawn, 255);
         }
 
         private static void SetPlayerAlpha(CCSPlayerPawn pawn, byte alpha)
@@ -232,7 +207,7 @@ namespace UnlimitedSpawns
                 return;
             }
 
-            pawn.Render = Color.FromArgb(alpha, render.R, render.G, render.B);
+            pawn.Render = Color.FromArgb(alpha, render);
             Utilities.SetStateChanged(pawn, "CBaseModelEntity", "m_clrRender");
         }
 
