@@ -13,10 +13,13 @@ namespace UnlimitedSpawns
         private readonly List<(int Slot, float X, float Y, CCSPlayerPawn Pawn)> _livingSnapshot = new();
         private bool _ghostChecksEnabled;
         private float _separationDistanceSquared = 150f * 150f;
-        private byte _ghostAlpha = 179;
+        private byte _ghostAlpha = ToAlpha(PluginConfig.DefaultPlayerVisibility);
         private static int _collisionRulesChangedOffset = -1;
 
         private readonly record struct Ghost(int Slot, byte OriginalAlpha, byte AppliedAlpha);
+
+        private static byte ToAlpha(int visibility) =>
+            (byte)Math.Round(visibility * 255.0 / 100.0, MidpointRounding.AwayFromZero);
 
         /// <summary>
         /// Fade a freshly spawned pawn and remember its pre-ghost alpha so collision

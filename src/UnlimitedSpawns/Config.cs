@@ -5,6 +5,8 @@ namespace UnlimitedSpawns
 {
     public class PluginConfig : BasePluginConfig
     {
+        public const int DefaultPlayerVisibility = 70;
+
         /// <summary>
         /// Horizontal distance (game units) a ghosted pawn must keep from every other living pawn before player collision is restored.
         /// </summary>
@@ -16,7 +18,7 @@ namespace UnlimitedSpawns
         /// 100 leaves players fully visible.
         /// </summary>
         [JsonPropertyName("player_visibility")]
-        public int PlayerVisibility { get; set; } = 70;
+        public int PlayerVisibility { get; set; } = DefaultPlayerVisibility;
 
         public void Update()
         {
@@ -38,7 +40,7 @@ namespace UnlimitedSpawns
             Config = config;
             Config.Update();
             _separationDistanceSquared = Config.SeparationDistance * Config.SeparationDistance;
-            _ghostAlpha = (byte)Math.Round(Config.PlayerVisibility * 255.0 / 100.0, MidpointRounding.AwayFromZero);
+            _ghostAlpha = ToAlpha(Config.PlayerVisibility);
         }
     }
 }
