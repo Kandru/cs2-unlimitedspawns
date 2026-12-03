@@ -286,7 +286,7 @@ namespace UnlimitedSpawns
             if (_ghostUseColor)
             {
                 Color tinted = TintColor(originalRender, GetTeamGhostColor(pawn.TeamNum), _ghostColorTint);
-                Color appliedRender = Color.FromArgb(255, tinted.R, tinted.G, tinted.B);
+                Color appliedRender = Color.FromArgb(255, tinted);
 
                 return new GhostVisual(
                     GhostVisualMode.Color,
@@ -297,7 +297,7 @@ namespace UnlimitedSpawns
             }
 
             byte alpha = _ghostAlpha;
-            Color appliedAlpha = Color.FromArgb(alpha, originalRender.R, originalRender.G, originalRender.B);
+            Color appliedAlpha = Color.FromArgb(alpha, originalRender);
             RenderMode_t appliedMode = alpha < 255 ? RenderMode_t.kRenderTransAlpha : originalMode;
 
             return new GhostVisual(
@@ -335,9 +335,7 @@ namespace UnlimitedSpawns
             else if (currentRender.A == visual.AppliedRender.A)
             {
                 // Keep RGB changes made by other plugins and only undo our alpha.
-                SetPlayerRender(
-                    pawn,
-                    Color.FromArgb(visual.OriginalRender.A, currentRender.R, currentRender.G, currentRender.B));
+                SetPlayerRender(pawn, Color.FromArgb(visual.OriginalRender.A, currentRender));
             }
 
             if (currentMode == visual.AppliedRenderMode)
@@ -358,10 +356,13 @@ namespace UnlimitedSpawns
 
             return Color.FromArgb(
                 source.A,
-                (byte)Math.Round(source.R + ((tint.R - source.R) * amount), MidpointRounding.AwayFromZero),
-                (byte)Math.Round(source.G + ((tint.G - source.G) * amount), MidpointRounding.AwayFromZero),
-                (byte)Math.Round(source.B + ((tint.B - source.B) * amount), MidpointRounding.AwayFromZero));
+                Blend(source.R, tint.R, amount),
+                Blend(source.G, tint.G, amount),
+                Blend(source.B, tint.B, amount));
         }
+
+        private static byte Blend(byte source, byte tint, float amount) =>
+            (byte)Math.Round(source + ((tint - source) * amount), MidpointRounding.AwayFromZero);
 
         private static void SetPlayerRender(CCSPlayerPawn pawn, Color render)
         {

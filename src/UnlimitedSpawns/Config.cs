@@ -21,8 +21,11 @@ namespace UnlimitedSpawns
         public const string DefaultTerroristGhostColorHex = "#F0A848";
         public const string DefaultCounterTerroristGhostColorHex = "#4A6F9B";
 
-        public static readonly Color DefaultTerroristGhostColor = Color.FromArgb(240, 168, 72);
-        public static readonly Color DefaultCounterTerroristGhostColor = Color.FromArgb(74, 111, 155);
+        public static readonly Color DefaultTerroristGhostColor =
+            ParseHexColorOrDefault(DefaultTerroristGhostColorHex, Color.Empty);
+
+        public static readonly Color DefaultCounterTerroristGhostColor =
+            ParseHexColorOrDefault(DefaultCounterTerroristGhostColorHex, Color.Empty);
 
         private const int UnlimitedSpawnLimit = -1;
 
