@@ -173,20 +173,8 @@ namespace UnlimitedSpawns
                 hex = hex[1..];
             }
 
-            if (hex.Length != 6)
-            {
-                return false;
-            }
-
-            for (int i = 0; i < hex.Length; i++)
-            {
-                if (!char.IsAsciiHexDigit(hex[i]))
-                {
-                    return false;
-                }
-            }
-
-            if (!int.TryParse(hex, NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out int rgb))
+            if (hex.Length != 6 ||
+                !int.TryParse(hex, NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out int rgb))
             {
                 return false;
             }
