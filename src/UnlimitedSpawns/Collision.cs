@@ -85,9 +85,7 @@ namespace UnlimitedSpawns
                 }
 
                 RestoreGhostVisual(pawn, ghost.Visual);
-                GhostVisual visual = BuildGhostVisual(pawn, null);
-                ApplyGhostVisual(pawn, visual);
-                _ghosts[i] = new Ghost(ghost.Slot, visual);
+                TrackGhost(ghost.Slot, pawn);
             }
         }
 
