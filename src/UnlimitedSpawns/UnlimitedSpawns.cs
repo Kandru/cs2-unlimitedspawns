@@ -92,7 +92,7 @@ namespace UnlimitedSpawns
                 }
 
                 SetCollisionGroup(pawn, CollisionGroup.COLLISION_GROUP_DISSOLVING);
-                TrackGhost(slot);
+                TrackGhost(slot, pawn);
             });
 
             return HookResult.Continue;

@@ -38,6 +38,7 @@ namespace UnlimitedSpawns
             Config = config;
             Config.Update();
             _separationDistanceSquared = Config.SeparationDistance * Config.SeparationDistance;
+            _ghostAlpha = (byte)Math.Round(Config.PlayerVisibility * 255.0 / 100.0, MidpointRounding.AwayFromZero);
         }
     }
 }
