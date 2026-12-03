@@ -9,7 +9,7 @@
 > [!TIP]
 > Please consider a [donation](https://www.paypal.com/donate/?hosted_button_id=C2AVYKGVP9TRG) when you're using this plugin - it took a long time to build and improve - it only costs you a few dollars and would help me very much!
 
-Extra spawn points in Counter-Strike 2. Maps only come with a few places to spawn and this makes it impossible to play with more players then the mapper originally thought of. This plugin adds more spawn points for both teams and automatically disables collision to avoid getting stuck in one another until they moved away from each other. Players are faded while collision is disabled so they can see who is still overlapping. Spawn counts and team size limits are configurable per team, so a separate Max Team Players Override plugin is no longer needed. This plug-in also works with the new Rush game mode where the spawn points do change for each round inside the map.
+Extra spawn points in Counter-Strike 2. Maps only come with a few places to spawn and this makes it impossible to play with more players then the mapper originally thought of. This plugin adds more spawn points for both teams and automatically disables collision to avoid getting stuck in one another until they moved away from each other. Players are tinted in their team color while collision is disabled so they can see who is still overlapping; an optional fade mode is also available. Spawn counts and team size limits are configurable per team, so a separate Max Team Players Override plugin is no longer needed. This plug-in also works with the new Rush game mode where the spawn points do change for each round inside the map.
 
 ## Installation
 
@@ -38,12 +38,25 @@ Uses `mcr.microsoft.com/dotnet/sdk:10.0` — no project Dockerfile.
 | --- | --- | --- |
 | `separation_distance` | `150` | Horizontal distance (in ingame units) a player must keep from every other living player before collision is turned back on |
 | `separation_height` | `72` | Maximum vertical distance (in ingame units) for two players to count as overlapping. Players further apart vertically, such as on different floors, do not keep collision disabled |
-| `player_visibility` | `70` | Player visibility percentage (`0`–`100`) while collision is disabled. `100` disables the fade |
+| `player_ghost_mode` | `"color"` | How ghosts are marked: `"color"` tints the player in team color, `"invisible"` fades using `player_visibility` |
+| `player_color_tint` | `30` | Team-color tint strength (`0`–`100`) in color mode. `0` leaves players untinted |
+| `terrorist_ghost_color` | `"#F0A848"` | Tint color for terrorists in color mode (`#RRGGBB` or `RRGGBB`) |
+| `counter_terrorist_ghost_color` | `"#4A6F9B"` | Tint color for counter-terrorists in color mode (`#RRGGBB` or `RRGGBB`) |
+| `player_visibility` | `70` | Player visibility percentage (`0`–`100`) in invisible mode. `100` disables the fade |
 | `terrorist_max_spawns` | `-1` | Maximum terrorist spawn points. `-1` uses half of `MaxPlayers`, rounded up |
 | `counter_terrorist_max_spawns` | `-1` | Maximum counter-terrorist spawn points. `-1` uses half of `MaxPlayers`, rounded up |
 | `override_max_team_players` | `true` | Also apply the resolved spawn limits to the game-rule team size limits |
 
-When collision is restored, UnlimitedSpawns only restores visibility to `100%` if the current alpha is still the one it applied. Visibility changes made by other plugins are left untouched.
+When collision is restored, UnlimitedSpawns only undoes its own tint, fade, and render mode if the current values still match what it applied. Render changes made by other plugins are left untouched.
+
+### Ghost visuals
+
+`player_ghost_mode` controls how players are marked while collision is disabled:
+
+- `"color"` (default): blends the configured team color into the player model using `player_color_tint` percent. The default colors are the CS2 team colors — counter-terrorists `#4A6F9B`, terrorists `#F0A848`. At the default 30% tint, players get a subtle blue or orange tint while staying fully opaque.
+- `"invisible"`: fades the player using `player_visibility` percent. `100` disables the fade.
+
+Color values accept `#RRGGBB` or `RRGGBB`. Invalid or unreadable values are replaced with the defaults, and the normalized config is written back to disk on load. `player_visibility` only applies in `"invisible"` mode.
 
 ### Spawn and team limits
 

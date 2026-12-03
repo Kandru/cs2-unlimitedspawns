@@ -9,7 +9,7 @@ namespace UnlimitedSpawns
     {
         public override string ModuleName => "UnlimitedSpawns";
         public override string ModuleAuthor => "Kalle <kalle@kandru.de>";
-        public override string ModuleDescription => "Add spawns up to per-team limits, enforce team sizes, fade players and disable collision until they are clear";
+        public override string ModuleDescription => "Add spawns up to per-team limits, enforce team sizes, tint or fade players and disable collision until they are clear";
 
         public override void Load(bool hotReload)
         {
