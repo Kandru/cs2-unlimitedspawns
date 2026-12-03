@@ -1,6 +1,5 @@
 using System.Drawing;
 using System.Globalization;
-using System.Text.Json;
 using System.Text.Json.Serialization;
 using CounterStrikeSharp.API.Core;
 using CounterStrikeSharp.API.Modules.Extensions;
@@ -17,6 +16,9 @@ namespace UnlimitedSpawns
 
         public const string GhostModeColor = "color";
         public const string GhostModeInvisible = "invisible";
+
+        public const string DefaultTerroristGhostColorHex = "#F0A848";
+        public const string DefaultCounterTerroristGhostColorHex = "#4A6F9B";
 
         public static readonly Color DefaultTerroristGhostColor = Color.FromArgb(240, 168, 72);
         public static readonly Color DefaultCounterTerroristGhostColor = Color.FromArgb(74, 111, 155);
@@ -57,16 +59,14 @@ namespace UnlimitedSpawns
         /// Invalid values fall back to the default and are written back to the config.
         /// </summary>
         [JsonPropertyName("terrorist_ghost_color")]
-        [JsonConverter(typeof(HexColorJsonConverter))]
-        public Color TerroristGhostColor { get; set; } = DefaultTerroristGhostColor;
+        public string TerroristGhostColor { get; set; } = DefaultTerroristGhostColorHex;
 
         /// <summary>
         /// Counter-terrorist tint color used by the "color" ghost mode. Accepts #RRGGBB or RRGGBB.
         /// Invalid values fall back to the default and are written back to the config.
         /// </summary>
         [JsonPropertyName("counter_terrorist_ghost_color")]
-        [JsonConverter(typeof(HexColorJsonConverter))]
-        public Color CounterTerroristGhostColor { get; set; } = DefaultCounterTerroristGhostColor;
+        public string CounterTerroristGhostColor { get; set; } = DefaultCounterTerroristGhostColorHex;
 
         /// <summary>
         /// Visibility percentage (0-100) applied while player collision is disabled.
@@ -108,85 +108,71 @@ namespace UnlimitedSpawns
                 SeparationHeight = 1f;
             }
 
-            PlayerGhostMode = string.Equals(PlayerGhostMode, GhostModeInvisible, StringComparison.OrdinalIgnoreCase)
+            string ghostMode = PlayerGhostMode?.Trim() ?? string.Empty;
+            PlayerGhostMode = string.Equals(ghostMode, GhostModeInvisible, StringComparison.OrdinalIgnoreCase)
                 ? GhostModeInvisible
                 : GhostModeColor;
 
             PlayerColorTint = Math.Clamp(PlayerColorTint, 0, 100);
             PlayerVisibility = Math.Clamp(PlayerVisibility, 0, 100);
 
-            TerroristGhostColor = NormalizeGhostColor(TerroristGhostColor, DefaultTerroristGhostColor);
-            CounterTerroristGhostColor = NormalizeGhostColor(CounterTerroristGhostColor, DefaultCounterTerroristGhostColor);
+            TerroristGhostColor = NormalizeHexColor(TerroristGhostColor, DefaultTerroristGhostColorHex);
+            CounterTerroristGhostColor = NormalizeHexColor(CounterTerroristGhostColor, DefaultCounterTerroristGhostColorHex);
 
             TerroristMaxSpawns = NormalizeSpawnLimit(TerroristMaxSpawns);
             CounterTerroristMaxSpawns = NormalizeSpawnLimit(CounterTerroristMaxSpawns);
         }
 
-        private static Color NormalizeGhostColor(Color color, Color fallback) =>
-            color.IsEmpty ? fallback : Color.FromArgb(255, color.R, color.G, color.B);
+        private static string NormalizeHexColor(string? value, string fallback) =>
+            TryParseHexColor(value, out Color color) ? FormatHexColor(color) : fallback;
 
         private static int NormalizeSpawnLimit(int value) =>
             value < 0 ? UnlimitedSpawnLimit : value;
 
         /// <summary>
-        /// Reads and writes colors as #RRGGBB strings. Invalid values are returned as
-        /// <see cref="Color.Empty"/> so <see cref="Normalize"/> can apply the defaults.
+        /// Parse a #RRGGBB or RRGGBB color string. Whitespace and the leading # are optional.
         /// </summary>
-        public sealed class HexColorJsonConverter : JsonConverter<Color>
+        public static bool TryParseHexColor(string? value, out Color color)
         {
-            public override Color Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+            color = Color.Empty;
+            if (string.IsNullOrWhiteSpace(value))
             {
-                if (reader.TokenType != JsonTokenType.String)
-                {
-                    reader.Skip();
-                    return Color.Empty;
-                }
-
-                return TryParseHexColor(reader.GetString(), out Color color) ? color : Color.Empty;
+                return false;
             }
 
-            public override void Write(Utf8JsonWriter writer, Color value, JsonSerializerOptions options) =>
-                writer.WriteStringValue(FormatHexColor(value));
-
-            private static bool TryParseHexColor(string? value, out Color color)
+            ReadOnlySpan<char> hex = value.AsSpan().Trim();
+            if (hex.Length > 0 && hex[0] == '#')
             {
-                color = Color.Empty;
-                if (string.IsNullOrWhiteSpace(value))
-                {
-                    return false;
-                }
-
-                ReadOnlySpan<char> hex = value.AsSpan().Trim();
-                if (hex.Length > 0 && hex[0] == '#')
-                {
-                    hex = hex[1..];
-                }
-
-                if (hex.Length != 6)
-                {
-                    return false;
-                }
-
-                for (int i = 0; i < hex.Length; i++)
-                {
-                    if (!char.IsAsciiHexDigit(hex[i]))
-                    {
-                        return false;
-                    }
-                }
-
-                if (!int.TryParse(hex, NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out int rgb))
-                {
-                    return false;
-                }
-
-                color = Color.FromArgb(255, (rgb >> 16) & 0xFF, (rgb >> 8) & 0xFF, rgb & 0xFF);
-                return true;
+                hex = hex[1..];
             }
 
-            private static string FormatHexColor(Color color) =>
-                $"#{color.R:X2}{color.G:X2}{color.B:X2}";
+            if (hex.Length != 6)
+            {
+                return false;
+            }
+
+            for (int i = 0; i < hex.Length; i++)
+            {
+                if (!char.IsAsciiHexDigit(hex[i]))
+                {
+                    return false;
+                }
+            }
+
+            if (!int.TryParse(hex, NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out int rgb))
+            {
+                return false;
+            }
+
+            color = Color.FromArgb(255, (rgb >> 16) & 0xFF, (rgb >> 8) & 0xFF, rgb & 0xFF);
+            return true;
         }
+
+        public static Color ParseHexColorOrDefault(string? value, Color fallback) =>
+            TryParseHexColor(value, out Color color) ? color : fallback;
+
+        private static string FormatHexColor(Color color) =>
+            $"#{color.R:X2}{color.G:X2}{color.B:X2}";
     }
 
     public partial class UnlimitedSpawns : IPluginConfig<PluginConfig>
@@ -203,8 +189,12 @@ namespace UnlimitedSpawns
             _ghostAlpha = ToAlpha(Config.PlayerVisibility);
             _ghostUseColor = string.Equals(Config.PlayerGhostMode, PluginConfig.GhostModeColor, StringComparison.Ordinal);
             _ghostColorTint = Config.PlayerColorTint;
-            _terroristGhostColor = Config.TerroristGhostColor;
-            _counterTerroristGhostColor = Config.CounterTerroristGhostColor;
+            _terroristGhostColor = PluginConfig.ParseHexColorOrDefault(
+                Config.TerroristGhostColor,
+                PluginConfig.DefaultTerroristGhostColor);
+            _counterTerroristGhostColor = PluginConfig.ParseHexColorOrDefault(
+                Config.CounterTerroristGhostColor,
+                PluginConfig.DefaultCounterTerroristGhostColor);
 
             // A config reload while a map is running should take effect immediately.
             RefreshGhostVisuals();
