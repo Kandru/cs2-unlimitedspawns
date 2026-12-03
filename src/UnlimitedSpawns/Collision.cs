@@ -406,6 +406,7 @@ namespace UnlimitedSpawns
                 return null;
             }
 
+            ClearStagingList(proxy);
             proxy.Spawnflags = GlowPropSpawnflags;
             proxy.RenderMode = RenderMode_t.kRenderNone;
             proxy.SetModel(modelName);
@@ -413,6 +414,7 @@ namespace UnlimitedSpawns
             MakeOverlayNonSolid(proxy);
             proxy.AcceptInput("FollowEntity", pawn, pawn, "!activator");
 
+            ClearStagingList(glow);
             glow.Spawnflags = GlowPropSpawnflags;
             glow.SetModel(modelName);
             glow.DispatchSpawn();
@@ -434,6 +436,17 @@ namespace UnlimitedSpawns
             entity.Glow.GlowType = GhostGlowType;
             entity.Glow.Glowing = true;
             entity.Glow.GlowRangeMin = 0;
+        }
+
+        /// <summary>
+        /// Clear EF_IN_STAGING_LIST before SetupModel so the engine does not assert.
+        /// </summary>
+        private static void ClearStagingList(CBaseEntity entity)
+        {
+            if (entity.CBodyComponent?.SceneNode?.Owner?.Entity is { } identity)
+            {
+                identity.Flags &= ~(1u << 2);
+            }
         }
 
         private static void MakeOverlayNonSolid(CBaseEntity entity)
