@@ -116,19 +116,12 @@ namespace UnlimitedSpawns
                 SeparationHeight = 1f;
             }
 
-            string ghostMode = PlayerGhostMode?.Trim() ?? string.Empty;
-            if (string.Equals(ghostMode, GhostModeInvisible, StringComparison.OrdinalIgnoreCase))
+            PlayerGhostMode = (PlayerGhostMode ?? string.Empty).Trim().ToLowerInvariant() switch
             {
-                PlayerGhostMode = GhostModeInvisible;
-            }
-            else if (string.Equals(ghostMode, GhostModeGlow, StringComparison.OrdinalIgnoreCase))
-            {
-                PlayerGhostMode = GhostModeGlow;
-            }
-            else
-            {
-                PlayerGhostMode = GhostModeColor;
-            }
+                GhostModeInvisible => GhostModeInvisible,
+                GhostModeGlow => GhostModeGlow,
+                _ => GhostModeColor,
+            };
 
             PlayerColorTint = Math.Clamp(PlayerColorTint, 0, 100);
             PlayerVisibility = Math.Clamp(PlayerVisibility, 0, 100);

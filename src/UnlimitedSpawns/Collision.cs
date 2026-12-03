@@ -11,6 +11,7 @@ namespace UnlimitedSpawns
     {
         private const int GhostGlowType = 3;
         private const int GhostGlowRange = 5000;
+        private const uint GlowPropSpawnflags = 256u;
 
         private readonly List<Ghost> _ghosts = new();
         private readonly List<LivingPawn> _livingSnapshot = new();
@@ -31,24 +32,16 @@ namespace UnlimitedSpawns
             Glow,
         }
 
-        private readonly record struct GlowVisual(
-            Color ColorOverride,
-            int Team,
-            int Type,
-            int Range,
-            int RangeMin,
-            bool Glowing);
-
         private readonly record struct GhostVisual(
             GhostVisualMode Mode,
             Color OriginalRender,
             Color AppliedRender,
             RenderMode_t OriginalRenderMode,
-            RenderMode_t AppliedRenderMode,
-            GlowVisual? OriginalGlow,
-            GlowVisual? AppliedGlow);
+            RenderMode_t AppliedRenderMode);
 
-        private readonly record struct Ghost(int Slot, GhostVisual Visual);
+        private readonly record struct GlowEntities(CDynamicProp Proxy, CDynamicProp Glow);
+
+        private readonly record struct Ghost(int Slot, GhostVisual Visual, GlowEntities? Glow);
 
         private readonly record struct LivingPawn(int Slot, float X, float Y, float Z, CCSPlayerPawn Pawn);
 
@@ -68,15 +61,16 @@ namespace UnlimitedSpawns
                     continue;
                 }
 
+                RemoveGlow(_ghosts[i].Glow);
                 GhostVisual visual = BuildGhostVisual(pawn, _ghosts[i].Visual);
                 ApplyGhostVisual(pawn, visual);
-                _ghosts[i] = new Ghost(slot, visual);
+                _ghosts[i] = new Ghost(slot, visual, CreateGlow(pawn, visual));
                 return;
             }
 
             GhostVisual newVisual = BuildGhostVisual(pawn, null);
             ApplyGhostVisual(pawn, newVisual);
-            _ghosts.Add(new Ghost(slot, newVisual));
+            _ghosts.Add(new Ghost(slot, newVisual, CreateGlow(pawn, newVisual)));
         }
 
         /// <summary>
@@ -115,6 +109,18 @@ namespace UnlimitedSpawns
                 {
                     TryRestoreGhost(ghost, pawn);
                 }
+
+                RemoveGlow(ghost.Glow);
+            }
+
+            _ghosts.Clear();
+        }
+
+        private void ClearGhosts()
+        {
+            foreach (Ghost ghost in _ghosts)
+            {
+                RemoveGlow(ghost.Glow);
             }
 
             _ghosts.Clear();
@@ -128,6 +134,7 @@ namespace UnlimitedSpawns
             }
 
             RestoreGhostVisual(pawn, ghost.Visual);
+            RemoveGlow(ghost.Glow);
             return true;
         }
 
@@ -161,6 +168,7 @@ namespace UnlimitedSpawns
                     // Dead or disconnected players are re-ghosted when they respawn.
                     if (GetAlivePlayer(ghost.Slot) == null)
                     {
+                        RemoveGlow(ghost.Glow);
                         _ghosts.RemoveAt(g);
                     }
 
@@ -306,41 +314,15 @@ namespace UnlimitedSpawns
                         originalRender,
                         Color.FromArgb(255, tinted),
                         originalMode,
-                        RenderMode_t.kRenderNormal,
-                        null,
-                        null);
+                        RenderMode_t.kRenderNormal);
                 }
                 case GhostVisualMode.Glow:
-                {
-                    GlowVisual currentGlow = ReadGlow(pawn);
-                    GlowVisual originalGlow = currentGlow;
-
-                    // A repeated spawn event for the same pawn must not treat our own glow as the original.
-                    if (existing is { } previousGlow
-                        && previousGlow.AppliedGlow is { } previousAppliedGlow
-                        && MatchesGlow(currentGlow, previousAppliedGlow))
-                    {
-                        originalGlow = previousGlow.OriginalGlow ?? currentGlow;
-                    }
-
-                    // GlowTeam restricts the glow to teammates; type 3 also renders through walls.
-                    GlowVisual appliedGlow = new(
-                        GetTeamGhostColor(pawn.TeamNum),
-                        pawn.TeamNum,
-                        GhostGlowType,
-                        GhostGlowRange,
-                        0,
-                        true);
-
                     return new GhostVisual(
                         GhostVisualMode.Glow,
                         originalRender,
                         originalRender,
                         originalMode,
-                        originalMode,
-                        originalGlow,
-                        appliedGlow);
-                }
+                        originalMode);
                 default:
                 {
                     byte alpha = _ghostAlpha;
@@ -351,9 +333,7 @@ namespace UnlimitedSpawns
                         originalRender,
                         Color.FromArgb(alpha, originalRender),
                         originalMode,
-                        appliedMode,
-                        null,
-                        null);
+                        appliedMode);
                 }
             }
         }
@@ -362,11 +342,6 @@ namespace UnlimitedSpawns
         {
             SetPlayerRender(pawn, visual.AppliedRender);
             SetPlayerRenderMode(pawn, visual.AppliedRenderMode);
-
-            if (visual.AppliedGlow is { } appliedGlow)
-            {
-                WriteGlow(pawn, appliedGlow);
-            }
         }
 
         private static void RestoreGhostVisual(CCSPlayerPawn pawn, GhostVisual visual)
@@ -401,61 +376,106 @@ namespace UnlimitedSpawns
             {
                 SetPlayerRenderMode(pawn, visual.OriginalRenderMode);
             }
-
-            if (visual.AppliedGlow is { } appliedGlow && visual.OriginalGlow is { } originalGlow)
-            {
-                RestoreGlow(pawn, appliedGlow, originalGlow);
-            }
         }
 
         private static bool MatchesApplied(Color render, RenderMode_t mode, GhostVisual visual) =>
             render.ToArgb() == visual.AppliedRender.ToArgb() && mode == visual.AppliedRenderMode;
 
-        private static GlowVisual ReadGlow(CCSPlayerPawn pawn)
+        private GlowEntities? CreateGlow(CCSPlayerPawn pawn, GhostVisual visual)
         {
-            CGlowProperty glow = pawn.Glow;
-            return new GlowVisual(
-                glow.GlowColorOverride,
-                glow.GlowTeam,
-                glow.GlowType,
-                glow.GlowRange,
-                glow.GlowRangeMin,
-                glow.Glowing);
+            if (visual.Mode != GhostVisualMode.Glow
+                || !pawn.IsValid
+                || pawn.CBodyComponent?.SceneNode is null
+                || pawn.CBodyComponent.SceneNode.Handle == IntPtr.Zero)
+            {
+                return null;
+            }
+
+            string modelName = pawn.CBodyComponent.SceneNode.GetSkeletonInstance().ModelState.ModelName;
+            if (string.IsNullOrEmpty(modelName))
+            {
+                return null;
+            }
+
+            // The proxy follows the animated player model; the glow overlay follows the proxy.
+            CDynamicProp? proxy = Utilities.CreateEntityByName<CDynamicProp>("prop_dynamic_override");
+            CDynamicProp? glow = Utilities.CreateEntityByName<CDynamicProp>("prop_dynamic_override");
+            if (proxy == null || glow == null)
+            {
+                RemoveGlowEntities(proxy, glow);
+                return null;
+            }
+
+            proxy.Spawnflags = GlowPropSpawnflags;
+            proxy.RenderMode = RenderMode_t.kRenderNone;
+            proxy.SetModel(modelName);
+            proxy.DispatchSpawn();
+            MakeOverlayNonSolid(proxy);
+            proxy.AcceptInput("FollowEntity", pawn, pawn, "!activator");
+
+            glow.Spawnflags = GlowPropSpawnflags;
+            glow.SetModel(modelName);
+            glow.DispatchSpawn();
+            MakeOverlayNonSolid(glow);
+            glow.AcceptInput("FollowEntity", proxy, proxy, "!activator");
+            ApplyGlow(glow, GetTeamGhostColor(pawn.TeamNum), pawn.TeamNum);
+
+            return new GlowEntities(proxy, glow);
         }
 
-        private static void WriteGlow(CCSPlayerPawn pawn, GlowVisual glow)
+        private static void ApplyGlow(CBaseModelEntity entity, Color color, int team)
         {
-            if (!pawn.IsValid)
+            entity.Render = Color.FromArgb(255, 255, 255, 255);
+            Utilities.SetStateChanged(entity, "CBaseModelEntity", "m_clrRender");
+            entity.RenderMode = RenderMode_t.kRenderNormal;
+            entity.Glow.GlowColorOverride = color;
+            entity.Glow.GlowRange = GhostGlowRange;
+            entity.Glow.GlowTeam = team;
+            entity.Glow.GlowType = GhostGlowType;
+            entity.Glow.Glowing = true;
+            entity.Glow.GlowRangeMin = 0;
+        }
+
+        private static void MakeOverlayNonSolid(CBaseEntity entity)
+        {
+            if (!entity.IsValid)
             {
                 return;
             }
 
-            CGlowProperty property = pawn.Glow;
-            property.GlowColorOverride = glow.ColorOverride;
-            property.GlowTeam = glow.Team;
-            property.GlowType = glow.Type;
-            property.GlowRange = glow.Range;
-            property.GlowRangeMin = glow.RangeMin;
-            property.Glowing = glow.Glowing;
+            if (entity is CBaseModelEntity { Collision: not null } model)
+            {
+                model.Collision.SolidType = SolidType_t.SOLID_NONE;
+                model.Collision.SolidFlags = 0;
+            }
 
-            Utilities.SetStateChanged(pawn, "CBaseModelEntity", "m_Glow");
+            SetCollisionGroup(entity, CollisionGroup.COLLISION_GROUP_NEVER);
+            entity.AcceptInput("DisableCollision");
+            entity.AcceptInput("DisableMotion");
+            entity.MoveType = MoveType_t.MOVETYPE_NONE;
+            entity.ActualMoveType = MoveType_t.MOVETYPE_NONE;
         }
 
-        private static void RestoreGlow(CCSPlayerPawn pawn, GlowVisual applied, GlowVisual original)
+        private static void RemoveGlow(GlowEntities? glow)
         {
-            if (MatchesGlow(ReadGlow(pawn), applied))
+            if (glow is { } entities)
             {
-                WriteGlow(pawn, original);
+                RemoveGlowEntities(entities.Proxy, entities.Glow);
             }
         }
 
-        private static bool MatchesGlow(GlowVisual left, GlowVisual right) =>
-            left.Glowing == right.Glowing
-            && left.Team == right.Team
-            && left.Type == right.Type
-            && left.Range == right.Range
-            && left.RangeMin == right.RangeMin
-            && left.ColorOverride.ToArgb() == right.ColorOverride.ToArgb();
+        private static void RemoveGlowEntities(CDynamicProp? proxy, CDynamicProp? glow)
+        {
+            if (glow is { IsValid: true })
+            {
+                glow.Remove();
+            }
+
+            if (proxy is { IsValid: true })
+            {
+                proxy.Remove();
+            }
+        }
 
         private Color GetTeamGhostColor(byte teamNum) =>
             teamNum == (byte)CsTeam.Terrorist ? _terroristGhostColor : _counterTerroristGhostColor;
@@ -496,9 +516,9 @@ namespace UnlimitedSpawns
             Utilities.SetStateChanged(pawn, "CBaseModelEntity", "m_nRenderMode");
         }
 
-        private static bool SetCollisionGroup(CCSPlayerPawn pawn, CollisionGroup group)
+        private static bool SetCollisionGroup(CBaseEntity entity, CollisionGroup group)
         {
-            if (!pawn.IsValid || pawn.Collision == null)
+            if (!entity.IsValid || entity.Collision == null)
             {
                 return false;
             }
@@ -509,9 +529,9 @@ namespace UnlimitedSpawns
             }
 
             byte groupByte = (byte)group;
-            pawn.Collision.CollisionGroup = groupByte;
-            pawn.Collision.CollisionAttribute.CollisionGroup = groupByte;
-            new VirtualFunctionVoid<nint>(pawn.Handle, _collisionRulesChangedOffset).Invoke(pawn.Handle);
+            entity.Collision.CollisionGroup = groupByte;
+            entity.Collision.CollisionAttribute.CollisionGroup = groupByte;
+            new VirtualFunctionVoid<nint>(entity.Handle, _collisionRulesChangedOffset).Invoke(entity.Handle);
             return true;
         }
     }
