@@ -73,12 +73,11 @@ jobs:
         env:
           VERSION: ${{ needs.prepare.outputs.version }}
         run: |
-          mkdir -p release-artifacts/zip/plugins release-artifacts/zip/gamedata
+          mkdir -p release-artifacts/zip/plugins
           cp -r "src/${PLUGIN_NAME}/bin/Release/net10.0/publish" "release-artifacts/zip/plugins/${PLUGIN_NAME}"
-          cp "src/${PLUGIN_NAME}/gamedata/unlimitedspawns.json" "release-artifacts/zip/gamedata/unlimitedspawns.json"
           (
             cd release-artifacts/zip
-            zip -r "../${{ github.event.repository.name }}-release-${VERSION}.zip" plugins gamedata
+            zip -r "../${{ github.event.repository.name }}-release-${VERSION}.zip" plugins
           )
           rm -rf release-artifacts/zip
 

@@ -618,8 +618,7 @@ namespace UnlimitedSpawns
                 _collisionRulesChangedOffsetResolved = true;
                 try
                 {
-                    _collisionRulesChangedOffset =
-                        GameData.GetOffset("CBaseEntity_CollisionRulesChanged");
+                    _collisionRulesChangedOffset = GetGamedataOffset(CollisionRulesChangedKey);
                 }
                 catch (Exception ex)
                 {
@@ -633,8 +632,9 @@ namespace UnlimitedSpawns
                 {
                     LogWarning(
                         "CBaseEntity_CollisionRulesChanged gamedata offset is unavailable; " +
-                        "collision changes will not be applied. Make sure " +
-                        "gamedata/unlimitedspawns.json is installed.");
+                        "collision changes will not be applied. The plugin will install " +
+                        "gamedata/CBaseEntity_CollisionRulesChanged.json on load; make sure " +
+                        "the CounterStrikeSharp gamedata folder is writable.");
                 }
                 else
                 {

@@ -24,7 +24,11 @@
   </ItemGroup>
 
   <ItemGroup>
-    <None Update="gamedata\**\*.*" CopyToOutputDirectory="PreserveNewest" />
+    <!-- Gamedata is embedded and installed into the CounterStrikeSharp gamedata
+         directory at runtime. Each file is named after the key it contains. -->
+    <EmbeddedResource Include="gamedata\*.json">
+      <LogicalName>gamedata.%(Filename)%(Extension)</LogicalName>
+    </EmbeddedResource>
   </ItemGroup>
 
 </Project>

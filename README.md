@@ -16,8 +16,7 @@ This plugin adds extra spawn points and raises the max players per team. Most ma
 1. Install [Metamod:Source](https://www.metamodsource.net/downloads.php?branch=dev).
 2. Install [CounterStrikeSharp](https://docs.cssharp.dev/).
 3. Download the latest release from the [GitHub releases page](https://github.com/Kandru/cs2-unlimitedspawns/releases/) and copy the `UnlimitedSpawns` folder into `/game/csgo/addons/counterstrikesharp/plugins/`.
-4. If CounterStrikeSharp does not already provide `CBaseEntity_CollisionRulesChanged`, copy `gamedata/unlimitedspawns.json` into `/game/csgo/addons/counterstrikesharp/gamedata/`.
-5. Restart the server. Config is created at `addons/counterstrikesharp/configs/plugins/UnlimitedSpawns/UnlimitedSpawns.json`.
+4. Start the server. The plugin automatically installs its gamedata entries into `addons/counterstrikesharp/gamedata/` on load, with one file per key (for example `CBaseEntity_CollisionRulesChanged.json`). If a newer installed entry exists, it is kept instead of being overwritten. When gamedata was installed or updated, the plugin stops the server once so CounterStrikeSharp loads the new gamedata on the next start. Config is created at `addons/counterstrikesharp/configs/plugins/UnlimitedSpawns/UnlimitedSpawns.json`.
 
 To run teams larger than the map was built for, configure the per-team spawn limits below. The plugin also raises the game-rule team size limits when `override_max_team_players` is enabled, so no separate [Max Team Players Override](https://github.com/Kandru/cs2-max-team-players-override) plugin is required.
 

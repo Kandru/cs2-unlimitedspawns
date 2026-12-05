@@ -19,6 +19,8 @@ namespace UnlimitedSpawns
                 ModuleVersion,
                 hotReload ? "hot reload" : "startup");
 
+            InstallGamedata();
+
             RegisterListener<Listeners.OnMapStart>(OnMapStart);
             RegisterListener<Listeners.OnTick>(OnTick);
             RegisterListener<Listeners.OnMapEnd>(OnMapEnd);
