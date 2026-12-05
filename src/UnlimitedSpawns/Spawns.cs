@@ -10,10 +10,13 @@ namespace UnlimitedSpawns
         private const string TerroristSpawnDesigner = "info_player_terrorist";
         private const string CtSpawnDesigner = "info_player_counterterrorist";
 
+        private const int MaxSpawnFillAttempts = 64;
+
         private bool _spawnsFilled;
         private int _spawnFillAttempts;
         private int _filledTargetT;
         private int _filledTargetCt;
+        private string _currentMapName = "(unknown map)";
         private readonly List<CustomSpawnEntry> _customSpawns = new();
 
         private sealed class CustomSpawnEntry
@@ -29,14 +32,27 @@ namespace UnlimitedSpawns
             public float ParentRoll;
         }
 
+        private readonly record struct AddSpawnsResult(int Created, int Requested, string? FailureReason);
+
         private void OnMapStart(string mapName)
         {
+            _currentMapName = mapName;
             _customSpawns.Clear();
+            ResetTeamLimitLogState();
+            LogInfo("Map {MapName}: spawn fill scheduled in 3 seconds.", mapName);
             // Map entities need time to exist; hibernation must be off or the timer never fires.
             EnsureSpawns(delaySeconds: 3.0f);
         }
 
-        private void ClearCustomSpawns() => _customSpawns.Clear();
+        private void ClearCustomSpawns()
+        {
+            if (_customSpawns.Count > 0)
+            {
+                LogDebug("Cleared {CustomSpawnCount} tracked custom spawn entity(ies).", _customSpawns.Count);
+            }
+
+            _customSpawns.Clear();
+        }
 
         /// <summary>
         /// Count current T/CT spawn entities and create only the missing ones up to the configured
@@ -49,6 +65,9 @@ namespace UnlimitedSpawns
 
             // Timers do not run while the empty server hibernates.
             Server.ExecuteCommand("sv_hibernate_when_empty 0");
+            LogDebug(
+                "Starting spawn fill (delay={DelaySeconds}s); server hibernation disabled.",
+                delaySeconds);
 
             if (delaySeconds > 0f)
             {
@@ -63,66 +82,138 @@ namespace UnlimitedSpawns
         {
             if (_spawnsFilled)
             {
+                LogDebug("Spawn fill already completed; skipping duplicate attempt.");
                 RestoreHibernate();
                 return;
             }
 
-            int targetT = TerroristSpawnTarget;
-            int targetCt = CounterTerroristSpawnTarget;
+            SpawnTargetInfo terroristTarget = TerroristSpawnTargetInfo;
+            SpawnTargetInfo counterTerroristTarget = CounterTerroristSpawnTargetInfo;
+            int targetT = terroristTarget.Value;
+            int targetCt = counterTerroristTarget.Value;
             _filledTargetT = targetT;
             _filledTargetCt = targetCt;
 
             int mapT = CountMapSpawns(TerroristSpawnDesigner);
             int mapCt = CountMapSpawns(CtSpawnDesigner);
 
+            LogDebug(
+                "Map {MapName}: spawn fill attempt {Attempt}: found T={MapT} and CT={MapCt} map spawn(s); " +
+                "targets are T={TargetT} ({TargetTReason}) and CT={TargetCt} ({TargetCtReason}).",
+                _currentMapName,
+                _spawnFillAttempts + 1,
+                mapT,
+                mapCt,
+                targetT,
+                terroristTarget.Reason,
+                targetCt,
+                counterTerroristTarget.Reason);
+
             // Map spawn entities are not always present on the first frame after map change.
             if (mapT == 0 && mapCt == 0)
             {
                 _spawnFillAttempts++;
-                if (_spawnFillAttempts < 64)
+                if (_spawnFillAttempts < MaxSpawnFillAttempts)
                 {
+                    LogDebug(
+                        "Map {MapName}: no map spawn points found yet (attempt {Attempt}/{MaxAttempts}); retrying next frame.",
+                        _currentMapName,
+                        _spawnFillAttempts,
+                        MaxSpawnFillAttempts);
                     Server.NextFrame(TryFillSpawns);
                     return;
                 }
 
-                Console.WriteLine("[UnlimitedSpawns] No map spawns found; skipping fill.");
+                LogWarning(
+                    "Map {MapName}: no map spawn points found after {Attempts} attempts; skipping spawn fill.",
+                    _currentMapName,
+                    _spawnFillAttempts);
                 _spawnsFilled = true;
                 RestoreHibernate();
                 return;
             }
 
             // Hot-reload may leave prior custom entities; remove them and rebuild from map parents.
-            RemoveExistingCustomSpawnEntities();
+            int removed = RemoveExistingCustomSpawnEntities();
             _customSpawns.Clear();
+            if (removed > 0)
+            {
+                LogDebug(
+                    "Map {MapName}: removed {Removed} stale custom spawn entity(ies) before refilling.",
+                    _currentMapName,
+                    removed);
+            }
 
             // Never remove map spawns. Only add custom spawns while the map is below the limit.
-            int createdT = AddCustomSpawnsIfNeeded(CsTeam.Terrorist, mapT, targetT);
-            int createdCt = AddCustomSpawnsIfNeeded(CsTeam.CounterTerrorist, mapCt, targetCt);
+            AddSpawnsResult terroristResult = AddCustomSpawnsIfNeeded(CsTeam.Terrorist, mapT, targetT);
+            AddSpawnsResult counterTerroristResult =
+                AddCustomSpawnsIfNeeded(CsTeam.CounterTerrorist, mapCt, targetCt);
 
             _spawnsFilled = true;
             UpdateSpawnQuota();
             RestoreHibernate();
 
-            if (createdT == 0 && createdCt == 0)
+            if (terroristResult.Requested == 0 && counterTerroristResult.Requested == 0)
             {
-                Console.WriteLine(
-                    $"[UnlimitedSpawns] Spawn check OK — map T={mapT}/{targetT} CT={mapCt}/{targetCt} " +
-                    $"(MaxPlayers={Server.MaxPlayers}).");
-                return;
+                LogInfo(
+                    "Map {MapName}: no custom spawns added; the map already provides T={MapT} " +
+                    "(target {TargetT}: {TargetTReason}) and CT={MapCt} " +
+                    "(target {TargetCt}: {TargetCtReason}).",
+                    _currentMapName,
+                    mapT,
+                    targetT,
+                    terroristTarget.Reason,
+                    mapCt,
+                    targetCt,
+                    counterTerroristTarget.Reason);
+            }
+            else
+            {
+                LogInfo(
+                    "Map {MapName}: added {CreatedT} T and {CreatedCt} CT custom spawn(s). " +
+                    "Map now provides T={CurrentT}/{TargetT} (target {TargetTReason}) and " +
+                    "CT={CurrentCt}/{TargetCt} (target {TargetCtReason}).",
+                    _currentMapName,
+                    terroristResult.Created,
+                    counterTerroristResult.Created,
+                    mapT + terroristResult.Created,
+                    targetT,
+                    terroristTarget.Reason,
+                    mapCt + counterTerroristResult.Created,
+                    targetCt,
+                    counterTerroristTarget.Reason);
             }
 
-            Console.WriteLine(
-                $"[UnlimitedSpawns] Added missing spawns — T {mapT}+{createdT}/{targetT} " +
-                $"CT {mapCt}+{createdCt}/{targetCt} (MaxPlayers={Server.MaxPlayers}).");
+            if (terroristResult.Created < terroristResult.Requested)
+            {
+                LogWarning(
+                    "Map {MapName}: T target not fully met; created {Created} of {Requested} needed " +
+                    "custom spawn(s) because {FailureReason}.",
+                    _currentMapName,
+                    terroristResult.Created,
+                    terroristResult.Requested,
+                    terroristResult.FailureReason ?? "spawn creation stopped unexpectedly");
+            }
+
+            if (counterTerroristResult.Created < counterTerroristResult.Requested)
+            {
+                LogWarning(
+                    "Map {MapName}: CT target not fully met; created {Created} of {Requested} needed " +
+                    "custom spawn(s) because {FailureReason}.",
+                    _currentMapName,
+                    counterTerroristResult.Created,
+                    counterTerroristResult.Requested,
+                    counterTerroristResult.FailureReason ?? "spawn creation stopped unexpectedly");
+            }
         }
 
-        private static void RemoveExistingCustomSpawnEntities()
+        private static int RemoveExistingCustomSpawnEntities()
         {
-            RemoveCustomSpawnsByDesigner(TerroristSpawnDesigner);
-            RemoveCustomSpawnsByDesigner(CtSpawnDesigner);
+            return RemoveCustomSpawnsByDesigner(TerroristSpawnDesigner) +
+                   RemoveCustomSpawnsByDesigner(CtSpawnDesigner);
         }
 
-        private static void RemoveCustomSpawnsByDesigner(string designerName)
+        private static int RemoveCustomSpawnsByDesigner(string designerName)
         {
             // Materialize first: removing while FindAll iterates can skip entities.
             List<SpawnPoint>? toRemove = null;
@@ -139,26 +230,39 @@ namespace UnlimitedSpawns
 
             if (toRemove == null)
             {
-                return;
+                return 0;
             }
 
             for (int i = 0; i < toRemove.Count; i++)
             {
                 toRemove[i].Remove();
             }
+
+            return toRemove.Count;
         }
 
-        private static void RestoreHibernate() => Server.ExecuteCommand("sv_hibernate_when_empty 1");
+        private void RestoreHibernate()
+        {
+            Server.ExecuteCommand("sv_hibernate_when_empty 1");
+            LogDebug("Enabled server hibernation.");
+        }
 
         private void PruneInvalidCustomSpawns()
         {
+            int removed = 0;
             for (int i = _customSpawns.Count - 1; i >= 0; i--)
             {
                 CustomSpawnEntry entry = _customSpawns[i];
                 if (!entry.Entity.IsValid || !entry.Parent.IsValid)
                 {
                     _customSpawns.RemoveAt(i);
+                    removed++;
                 }
+            }
+
+            if (removed > 0)
+            {
+                LogDebug("Pruned {Removed} invalid custom spawn entity(ies).", removed);
             }
         }
 
@@ -199,30 +303,75 @@ namespace UnlimitedSpawns
         private static string DesignerNameFor(CsTeam team) =>
             team == CsTeam.Terrorist ? TerroristSpawnDesigner : CtSpawnDesigner;
 
-        private int AddCustomSpawnsIfNeeded(CsTeam team, int currentCount, int targetCount)
+        private static string TeamLabel(CsTeam team) =>
+            team == CsTeam.Terrorist ? "T" : "CT";
+
+        private static string SourceLabelFor(SpawnTemplate template, CsTeam team) =>
+            string.IsNullOrEmpty(template.SourceName)
+                ? $"{(team == CsTeam.Terrorist ? "t" : "ct")}_{template.SourceIndex}"
+                : template.SourceName;
+
+        private AddSpawnsResult AddCustomSpawnsIfNeeded(CsTeam team, int currentCount, int targetCount)
         {
-            return targetCount <= currentCount
-                ? 0
-                : AddMissingSpawns(CollectMapTemplates(DesignerNameFor(team)), currentCount, team, targetCount);
+            string teamLabel = TeamLabel(team);
+            int missing = targetCount - currentCount;
+            if (missing <= 0)
+            {
+                LogDebug(
+                    "{Team} spawns: current count {CurrentCount} already meets target {TargetCount}; " +
+                    "not adding custom spawns.",
+                    teamLabel,
+                    currentCount,
+                    targetCount);
+                return new AddSpawnsResult(0, 0, null);
+            }
+
+            List<SpawnTemplate> templates = CollectMapTemplates(DesignerNameFor(team));
+            LogDebug(
+                "{Team} spawns: need {Missing} more spawn(s) to reach target {TargetCount}; " +
+                "found {TemplateCount} unique usable map spawn template(s).",
+                teamLabel,
+                missing,
+                targetCount,
+                templates.Count);
+
+            if (templates.Count == 0)
+            {
+                const string reason = "no usable map spawn templates were found";
+                LogDebug("{Team} spawns: cannot add spawns because {FailureReason}.", teamLabel, reason);
+                return new AddSpawnsResult(0, missing, reason);
+            }
+
+            int created = AddMissingSpawns(templates, team, missing, out string? failureReason);
+            return new AddSpawnsResult(created, missing, failureReason);
         }
 
         /// <summary>
         /// Add only the missing amount of spawn entities, distributed evenly across unique map spawns.
         /// </summary>
-        private int AddMissingSpawns(List<SpawnTemplate> templates, int currentCount, CsTeam team, int targetCount)
+        private int AddMissingSpawns(
+            List<SpawnTemplate> templates,
+            CsTeam team,
+            int missing,
+            out string? failureReason)
         {
-            int missing = targetCount - currentCount;
-            if (missing <= 0 || templates.Count == 0)
-            {
-                return 0;
-            }
-
+            failureReason = null;
             int created = 0;
             int index = 0;
             while (created < missing)
             {
-                if (!CreateCustomSpawn(templates[index % templates.Count], team, created))
+                SpawnTemplate template = templates[index % templates.Count];
+                if (!CreateCustomSpawn(template, team, created))
                 {
+                    failureReason =
+                        $"entity creation failed for spawn {created + 1} of {missing} " +
+                        $"using template \"{SourceLabelFor(template, team)}\"";
+                    LogDebug(
+                        "{Team} spawns: stopped after creating {Created}/{Missing} spawn(s): {FailureReason}.",
+                        TeamLabel(team),
+                        created,
+                        missing,
+                        failureReason);
                     break;
                 }
 
@@ -268,9 +417,15 @@ namespace UnlimitedSpawns
 
         private bool CreateCustomSpawn(SpawnTemplate template, CsTeam team, int createdIndex)
         {
+            string teamLabel = TeamLabel(team);
             SpawnPoint parent = template.Parent;
             if (!parent.IsValid)
             {
+                LogDebug(
+                    "{Team} spawns: cannot create custom spawn {SpawnIndex}; parent entity {SourceIndex} is invalid.",
+                    teamLabel,
+                    createdIndex,
+                    template.SourceIndex);
                 return false;
             }
 
@@ -278,6 +433,12 @@ namespace UnlimitedSpawns
             QAngle? angle = parent.AbsRotation;
             if (origin == null || angle == null)
             {
+                LogDebug(
+                    "{Team} spawns: cannot create custom spawn {SpawnIndex}; parent entity {SourceIndex} " +
+                    "has no readable origin or rotation.",
+                    teamLabel,
+                    createdIndex,
+                    template.SourceIndex);
                 return false;
             }
 
@@ -287,16 +448,21 @@ namespace UnlimitedSpawns
 
             if (entity == null)
             {
+                LogDebug(
+                    "{Team} spawns: entity creation returned null for custom spawn {SpawnIndex} " +
+                    "from parent {SourceIndex}.",
+                    teamLabel,
+                    createdIndex,
+                    template.SourceIndex);
                 return false;
             }
 
-            string sourceLabel = string.IsNullOrEmpty(template.SourceName)
-                ? $"{(team == CsTeam.Terrorist ? "t" : "ct")}_{template.SourceIndex}"
-                : template.SourceName;
+            string sourceLabel = SourceLabelFor(template, team);
+            string spawnName = $"{CustomSpawnNamePrefix}{sourceLabel}_{createdIndex}";
 
             if (entity.Entity != null)
             {
-                entity.Entity.Name = $"{CustomSpawnNamePrefix}{sourceLabel}_{createdIndex}";
+                entity.Entity.Name = spawnName;
             }
 
             entity.Teleport(origin, angle, new Vector(0f, 0f, 0f));
@@ -318,6 +484,17 @@ namespace UnlimitedSpawns
                 ParentRoll = angle.Z,
             });
 
+            LogDebug(
+                "{Team} spawns: created {SpawnName} from template {SourceLabel} (parent index {SourceIndex}) " +
+                "at ({X:F2}, {Y:F2}, {Z:F2}).",
+                teamLabel,
+                spawnName,
+                sourceLabel,
+                template.SourceIndex,
+                origin.X,
+                origin.Y,
+                origin.Z);
+
             return true;
         }
 
@@ -334,6 +511,7 @@ namespace UnlimitedSpawns
             PruneInvalidCustomSpawns();
             if (_customSpawns.Count == 0)
             {
+                LogDebug("Spawn quota update skipped; all custom spawns were invalid.");
                 return;
             }
 
@@ -356,14 +534,24 @@ namespace UnlimitedSpawns
                 }
             }
 
+            LogDebug(
+                "Updating spawn quota: T players={TPlayers}, CT players={CtPlayers}, " +
+                "tracked custom spawns={CustomSpawnCount}.",
+                tPlayers,
+                ctPlayers,
+                _customSpawns.Count);
+
             ApplyTeamSpawnQuota(CsTeam.Terrorist, tPlayers + 1);
             ApplyTeamSpawnQuota(CsTeam.CounterTerrorist, ctPlayers + 1);
         }
 
         private void ApplyTeamSpawnQuota(CsTeam team, int needed)
         {
-            int customToEnable = Math.Max(0, needed - CountEnabledMapSpawns(DesignerNameFor(team)));
+            int mapEnabled = CountEnabledMapSpawns(DesignerNameFor(team));
+            int customToEnable = Math.Max(0, needed - mapEnabled);
             int enabledSoFar = 0;
+            int enabledChanges = 0;
+            int disabledChanges = 0;
 
             for (int i = 0; i < _customSpawns.Count; i++)
             {
@@ -380,7 +568,34 @@ namespace UnlimitedSpawns
                     enabledSoFar++;
                 }
 
+                bool currentlyEnabled = entry.Entity.Enabled;
+                if (shouldEnable != currentlyEnabled)
+                {
+                    if (shouldEnable)
+                    {
+                        enabledChanges++;
+                    }
+                    else
+                    {
+                        disabledChanges++;
+                    }
+                }
+
                 SetSpawnEnabled(entry.Entity, shouldEnable);
+            }
+
+            if (enabledChanges > 0 || disabledChanges > 0)
+            {
+                LogDebug(
+                    "{Team} spawn quota: needed={Needed}, enabled map spawns={MapEnabled}, " +
+                    "custom spawns enabled={CustomEnabled}; enabled {EnabledChanges} and " +
+                    "disabled {DisabledChanges} custom spawn(s) during this update.",
+                    TeamLabel(team),
+                    needed,
+                    mapEnabled,
+                    enabledSoFar,
+                    enabledChanges,
+                    disabledChanges);
             }
         }
 
@@ -404,12 +619,15 @@ namespace UnlimitedSpawns
                 return;
             }
 
+            int moved = 0;
+            int pruned = 0;
             for (int i = _customSpawns.Count - 1; i >= 0; i--)
             {
                 CustomSpawnEntry entry = _customSpawns[i];
                 if (!entry.Entity.IsValid || !entry.Parent.IsValid)
                 {
                     _customSpawns.RemoveAt(i);
+                    pruned++;
                     continue;
                 }
 
@@ -437,6 +655,16 @@ namespace UnlimitedSpawns
                 entry.ParentPitch = parentAngle.X;
                 entry.ParentYaw = parentAngle.Y;
                 entry.ParentRoll = parentAngle.Z;
+                moved++;
+            }
+
+            if (moved > 0 || pruned > 0)
+            {
+                LogDebug(
+                    "Round-end parent sync: moved {Moved} custom spawn(s) and pruned {Pruned} invalid " +
+                    "custom spawn entity(ies).",
+                    moved,
+                    pruned);
             }
         }
 

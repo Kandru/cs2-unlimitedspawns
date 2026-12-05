@@ -46,8 +46,21 @@ Uses `mcr.microsoft.com/dotnet/sdk:10.0` — no project Dockerfile.
 | `terrorist_max_spawns` | `-1` | Maximum terrorist spawn points. `-1` uses half of `MaxPlayers`, rounded up |
 | `counter_terrorist_max_spawns` | `-1` | Maximum counter-terrorist spawn points. `-1` uses half of `MaxPlayers`, rounded up |
 | `override_max_team_players` | `true` | Also apply the resolved spawn limits to the game-rule team size limits |
+| `debug` | `false` | Write detailed diagnostic messages for spawn filling, team limits, and collision handling to the server log |
 
 When collision is restored, UnlimitedSpawns only undoes its own tint, fade, glow, and render mode if the current values still match what it applied. Render changes made by other plugins are left untouched.
+
+### Logging
+
+Normal `info` logging always reports whether spawn filling worked:
+
+- which map is being processed
+- the resolved T and CT spawn targets and why each target was chosen (`terrorist_max_spawns` / `counter_terrorist_max_spawns` or half of `MaxPlayers`)
+- how many custom spawns were added and the resulting per-team totals
+- whether the map already provided enough spawns
+- a warning when a target could not be reached, including the reason
+
+Set `debug` to `true` for detailed diagnostics about every internal step, including spawn fill attempts, individual custom spawn creation, quota enable/disable changes, parent spawn syncing, ghost tracking, collision restoration, and glow creation.
 
 ### Ghost visuals
 

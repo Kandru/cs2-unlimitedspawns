@@ -24,6 +24,7 @@ namespace UnlimitedSpawns
         private Color _terroristGhostColor = PluginConfig.DefaultTerroristGhostColor;
         private Color _counterTerroristGhostColor = PluginConfig.DefaultCounterTerroristGhostColor;
         private static int _collisionRulesChangedOffset = -1;
+        private static bool _collisionRulesChangedOffsetResolved;
 
         private enum GhostVisualMode
         {
@@ -61,16 +62,26 @@ namespace UnlimitedSpawns
                     continue;
                 }
 
+                LogDebug(
+                    "Refreshing ghost for slot {Slot} (team {Team}, mode {GhostMode}); replacing existing glow.",
+                    slot,
+                    pawn.TeamNum,
+                    _ghostMode);
                 RemoveGlow(_ghosts[i].Glow);
                 GhostVisual visual = BuildGhostVisual(pawn, _ghosts[i].Visual);
                 ApplyGhostVisual(pawn, visual);
-                _ghosts[i] = new Ghost(slot, visual, CreateGlow(pawn, visual));
+                _ghosts[i] = new Ghost(slot, visual, CreateGlow(slot, pawn, visual));
                 return;
             }
 
+            LogDebug(
+                "Tracking ghost for slot {Slot} (team {Team}, mode {GhostMode}).",
+                slot,
+                pawn.TeamNum,
+                _ghostMode);
             GhostVisual newVisual = BuildGhostVisual(pawn, null);
             ApplyGhostVisual(pawn, newVisual);
-            _ghosts.Add(new Ghost(slot, newVisual, CreateGlow(pawn, newVisual)));
+            _ghosts.Add(new Ghost(slot, newVisual, CreateGlow(slot, pawn, newVisual)));
         }
 
         /// <summary>
@@ -79,21 +90,38 @@ namespace UnlimitedSpawns
         /// </summary>
         private void RefreshGhostVisuals()
         {
+            int total = _ghosts.Count;
+            int refreshed = 0;
             for (int i = 0; i < _ghosts.Count; i++)
             {
                 Ghost ghost = _ghosts[i];
                 if (!TryGetAlivePawn(ghost.Slot, out CCSPlayerPawn? pawn) || pawn == null)
                 {
+                    LogDebug(
+                        "Skipping ghost visual refresh for slot {Slot}; pawn is no longer alive.",
+                        ghost.Slot);
                     continue;
                 }
 
                 if (!MatchesApplied(pawn.Render, pawn.RenderMode, ghost.Visual))
                 {
+                    LogDebug(
+                        "Skipping ghost visual refresh for slot {Slot}; render state was changed by another plugin.",
+                        ghost.Slot);
                     continue;
                 }
 
                 RestoreGhostVisual(pawn, ghost.Visual);
                 TrackGhost(ghost.Slot, pawn);
+                refreshed++;
+            }
+
+            if (total > 0)
+            {
+                LogDebug(
+                    "Refreshed ghost visuals for {Refreshed}/{Total} tracked ghost(s) after configuration reload.",
+                    refreshed,
+                    total);
             }
         }
 
@@ -103,14 +131,27 @@ namespace UnlimitedSpawns
         /// </summary>
         private void RestoreGhosts()
         {
+            int total = _ghosts.Count;
+            int restored = 0;
             foreach (Ghost ghost in _ghosts)
             {
                 if (TryGetAlivePawn(ghost.Slot, out CCSPlayerPawn? pawn) && pawn != null)
                 {
-                    TryRestoreGhost(ghost, pawn);
+                    if (TryRestoreGhost(ghost, pawn))
+                    {
+                        restored++;
+                    }
                 }
 
                 RemoveGlow(ghost.Glow);
+            }
+
+            if (total > 0)
+            {
+                LogDebug(
+                    "Restored collision for {Restored}/{Total} tracked ghost(s) before unload.",
+                    restored,
+                    total);
             }
 
             _ghosts.Clear();
@@ -118,6 +159,11 @@ namespace UnlimitedSpawns
 
         private void ClearGhosts()
         {
+            if (_ghosts.Count > 0)
+            {
+                LogDebug("Cleared {GhostCount} tracked ghost(s).", _ghosts.Count);
+            }
+
             foreach (Ghost ghost in _ghosts)
             {
                 RemoveGlow(ghost.Glow);
@@ -126,7 +172,7 @@ namespace UnlimitedSpawns
             _ghosts.Clear();
         }
 
-        private static bool TryRestoreGhost(Ghost ghost, CCSPlayerPawn pawn)
+        private bool TryRestoreGhost(Ghost ghost, CCSPlayerPawn pawn)
         {
             if (!SetCollisionGroup(pawn, CollisionGroup.COLLISION_GROUP_PLAYER))
             {
@@ -168,6 +214,9 @@ namespace UnlimitedSpawns
                     // Dead or disconnected players are re-ghosted when they respawn.
                     if (GetAlivePlayer(ghost.Slot) == null)
                     {
+                        LogDebug(
+                            "Stopped tracking ghost for slot {Slot}; player is dead or disconnected.",
+                            ghost.Slot);
                         RemoveGlow(ghost.Glow);
                         _ghosts.RemoveAt(g);
                     }
@@ -189,6 +238,9 @@ namespace UnlimitedSpawns
                     continue;
                 }
 
+                LogDebug(
+                    "Restored collision for slot {Slot} after separation from other players was reached.",
+                    ghost.Slot);
                 _ghosts.RemoveAt(g);
             }
         }
@@ -381,19 +433,27 @@ namespace UnlimitedSpawns
         private static bool MatchesApplied(Color render, RenderMode_t mode, GhostVisual visual) =>
             render.ToArgb() == visual.AppliedRender.ToArgb() && mode == visual.AppliedRenderMode;
 
-        private GlowEntities? CreateGlow(CCSPlayerPawn pawn, GhostVisual visual)
+        private GlowEntities? CreateGlow(int slot, CCSPlayerPawn pawn, GhostVisual visual)
         {
-            if (visual.Mode != GhostVisualMode.Glow
-                || !pawn.IsValid
+            if (visual.Mode != GhostVisualMode.Glow)
+            {
+                return null;
+            }
+
+            if (!pawn.IsValid
                 || pawn.CBodyComponent?.SceneNode is null
                 || pawn.CBodyComponent.SceneNode.Handle == IntPtr.Zero)
             {
+                LogDebug(
+                    "Not creating glow for slot {Slot}; pawn or scene node is unavailable.",
+                    slot);
                 return null;
             }
 
             string modelName = pawn.CBodyComponent.SceneNode.GetSkeletonInstance().ModelState.ModelName;
             if (string.IsNullOrEmpty(modelName))
             {
+                LogDebug("Not creating glow for slot {Slot}; player model name is empty.", slot);
                 return null;
             }
 
@@ -402,6 +462,7 @@ namespace UnlimitedSpawns
             CDynamicProp? glow = Utilities.CreateEntityByName<CDynamicProp>("prop_dynamic_override");
             if (proxy == null || glow == null)
             {
+                LogWarning("Failed to create glow overlay entities for slot {Slot}.", slot);
                 RemoveGlowEntities(proxy, glow);
                 return null;
             }
@@ -422,6 +483,11 @@ namespace UnlimitedSpawns
             glow.AcceptInput("FollowEntity", proxy, proxy, "!activator");
             ApplyGlow(glow, GetTeamGhostColor(pawn.TeamNum), pawn.TeamNum);
 
+            LogDebug(
+                "Created glow overlay for slot {Slot} (team {Team}) using model {ModelName}.",
+                slot,
+                pawn.TeamNum,
+                modelName);
             return new GlowEntities(proxy, glow);
         }
 
@@ -449,7 +515,7 @@ namespace UnlimitedSpawns
             }
         }
 
-        private static void MakeOverlayNonSolid(CBaseEntity entity)
+        private void MakeOverlayNonSolid(CBaseEntity entity)
         {
             if (!entity.IsValid)
             {
@@ -529,16 +595,58 @@ namespace UnlimitedSpawns
             Utilities.SetStateChanged(pawn, "CBaseModelEntity", "m_nRenderMode");
         }
 
-        private static bool SetCollisionGroup(CBaseEntity entity, CollisionGroup group)
+        private bool SetCollisionGroup(CBaseEntity entity, CollisionGroup group)
         {
-            if (!entity.IsValid || entity.Collision == null)
+            if (!entity.IsValid)
             {
+                LogDebug(
+                    "Cannot set collision group {CollisionGroup}; entity is invalid.",
+                    group);
                 return false;
+            }
+
+            if (entity.Collision == null)
+            {
+                LogDebug(
+                    "Cannot set collision group {CollisionGroup}; entity has no collision data.",
+                    group);
+                return false;
+            }
+
+            if (!_collisionRulesChangedOffsetResolved)
+            {
+                _collisionRulesChangedOffsetResolved = true;
+                try
+                {
+                    _collisionRulesChangedOffset =
+                        GameData.GetOffset("CBaseEntity_CollisionRulesChanged");
+                }
+                catch (Exception ex)
+                {
+                    _collisionRulesChangedOffset = -1;
+                    LogError(
+                        ex,
+                        "Failed to resolve the CBaseEntity_CollisionRulesChanged gamedata offset.");
+                }
+
+                if (_collisionRulesChangedOffset < 0)
+                {
+                    LogWarning(
+                        "CBaseEntity_CollisionRulesChanged gamedata offset is unavailable; " +
+                        "collision changes will not be applied. Make sure " +
+                        "gamedata/unlimitedspawns.json is installed.");
+                }
+                else
+                {
+                    LogDebug(
+                        "Resolved CBaseEntity_CollisionRulesChanged offset {Offset}.",
+                        _collisionRulesChangedOffset);
+                }
             }
 
             if (_collisionRulesChangedOffset < 0)
             {
-                _collisionRulesChangedOffset = GameData.GetOffset("CBaseEntity_CollisionRulesChanged");
+                return false;
             }
 
             byte groupByte = (byte)group;

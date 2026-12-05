@@ -4,7 +4,6 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using CounterStrikeSharp.API.Core;
 using CounterStrikeSharp.API.Modules.Extensions;
-using Microsoft.Extensions.Logging;
 
 namespace UnlimitedSpawns
 {
@@ -101,6 +100,13 @@ namespace UnlimitedSpawns
         /// </summary>
         [JsonPropertyName("override_max_team_players")]
         public bool OverrideMaxTeamPlayers { get; set; } = true;
+
+        /// <summary>
+        /// When enabled, detailed diagnostic messages about spawn filling, team limits and
+        /// collision handling are written to the server log.
+        /// </summary>
+        [JsonPropertyName("debug")]
+        public bool Debug { get; set; } = false;
 
         /// <summary>
         /// Validate and normalize all values. Invalid hex colors are replaced with the defaults.
@@ -204,6 +210,29 @@ namespace UnlimitedSpawns
             Config = config;
             Config.Normalize();
 
+            LogInfo(
+                "Configuration loaded: terrorist_max_spawns={TerroristMaxSpawns}, " +
+                "counter_terrorist_max_spawns={CounterTerroristMaxSpawns}, " +
+                "override_max_team_players={OverrideMaxTeamPlayers}, " +
+                "player_ghost_mode={PlayerGhostMode}, debug={Debug}.",
+                Config.TerroristMaxSpawns,
+                Config.CounterTerroristMaxSpawns,
+                Config.OverrideMaxTeamPlayers,
+                Config.PlayerGhostMode,
+                Config.Debug);
+
+            LogDebug(
+                "Normalized configuration: separation_distance={SeparationDistance}, " +
+                "separation_height={SeparationHeight}, player_color_tint={PlayerColorTint}, " +
+                "player_visibility={PlayerVisibility}, terrorist_ghost_color={TerroristGhostColor}, " +
+                "counter_terrorist_ghost_color={CounterTerroristGhostColor}.",
+                Config.SeparationDistance,
+                Config.SeparationHeight,
+                Config.PlayerColorTint,
+                Config.PlayerVisibility,
+                Config.TerroristGhostColor,
+                Config.CounterTerroristGhostColor);
+
             _separationDistanceSquared = Config.SeparationDistance * Config.SeparationDistance;
             _separationHeight = Config.SeparationHeight;
             _ghostAlpha = ToAlpha(Config.PlayerVisibility);
@@ -228,10 +257,11 @@ namespace UnlimitedSpawns
             try
             {
                 Config.Update();
+                LogDebug("Normalized configuration persisted to disk.");
             }
             catch (Exception ex)
             {
-                Logger?.LogWarning(ex, "Failed to persist the normalized UnlimitedSpawns configuration.");
+                LogWarning(ex, "Failed to persist the normalized UnlimitedSpawns configuration.");
             }
 
             // On initial startup the spawns have not been filled yet, so the map-start
@@ -240,9 +270,22 @@ namespace UnlimitedSpawns
             {
                 ApplyMaxTeamPlayers();
 
-                if (TerroristSpawnTarget != _filledTargetT || CounterTerroristSpawnTarget != _filledTargetCt)
+                int terroristTarget = TerroristSpawnTarget;
+                int counterTerroristTarget = CounterTerroristSpawnTarget;
+                if (terroristTarget != _filledTargetT || counterTerroristTarget != _filledTargetCt)
                 {
+                    LogInfo(
+                        "Spawn targets changed by configuration reload (T {OldTerroristTarget}->{TerroristTarget}, " +
+                        "CT {OldCounterTerroristTarget}->{CounterTerroristTarget}); refilling spawns.",
+                        _filledTargetT,
+                        terroristTarget,
+                        _filledTargetCt,
+                        counterTerroristTarget);
                     EnsureSpawns();
+                }
+                else
+                {
+                    LogDebug("Configuration reload did not change the active spawn targets.");
                 }
             }
         }

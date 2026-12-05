@@ -13,21 +13,35 @@ namespace UnlimitedSpawns
 
         public override void Load(bool hotReload)
         {
+            LogInfo(
+                "{PluginName} v{PluginVersion} loading ({LoadMode}).",
+                ModuleName,
+                ModuleVersion,
+                hotReload ? "hot reload" : "startup");
+
             RegisterListener<Listeners.OnMapStart>(OnMapStart);
             RegisterListener<Listeners.OnTick>(OnTick);
             RegisterListener<Listeners.OnMapEnd>(OnMapEnd);
 
             if (!hotReload)
             {
+                LogDebug("Initial startup; spawns will be filled when the map starts.");
                 return;
             }
 
+            LogDebug("Hot reload detected; applying team limits and ensuring spawns immediately.");
             ApplyMaxTeamPlayers();
             EnsureSpawns();
         }
 
         public override void Unload(bool hotReload)
         {
+            LogInfo(
+                "{PluginName} v{PluginVersion} unloading ({UnloadMode}).",
+                ModuleName,
+                ModuleVersion,
+                hotReload ? "hot reload" : "shutdown");
+
             RemoveListener<Listeners.OnMapStart>(OnMapStart);
             RemoveListener<Listeners.OnTick>(OnTick);
             RemoveListener<Listeners.OnMapEnd>(OnMapEnd);
@@ -39,6 +53,7 @@ namespace UnlimitedSpawns
         [GameEventHandler]
         public HookResult OnRoundEnd(EventRoundEnd @event, GameEventInfo info)
         {
+            LogDebug("Round ended; scheduling parent spawn position sync.");
             Server.NextFrame(FollowMovedParentSpawns);
             return HookResult.Continue;
         }
@@ -46,6 +61,7 @@ namespace UnlimitedSpawns
         [GameEventHandler]
         public HookResult OnRoundStart(EventRoundStart @event, GameEventInfo info)
         {
+            LogDebug("Round started; reapplying team limits and spawn quota.");
             ApplyMaxTeamPlayers();
             UpdateSpawnQuota();
             return HookResult.Continue;
@@ -70,6 +86,10 @@ namespace UnlimitedSpawns
 
                 if (!SetCollisionGroup(pawn, CollisionGroup.COLLISION_GROUP_DISSOLVING))
                 {
+                    LogDebug(
+                        "Could not disable collision for slot {Slot} after respawn; " +
+                        "collision data was unavailable.",
+                        slot);
                     return;
                 }
 
@@ -95,6 +115,7 @@ namespace UnlimitedSpawns
 
         private void OnMapEnd()
         {
+            LogDebug("Map ended; clearing ghost and custom spawn state.");
             _spawnsFilled = false;
             _spawnFillAttempts = 0;
             ClearGhosts();
