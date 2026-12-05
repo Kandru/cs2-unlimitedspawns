@@ -9,7 +9,7 @@
 > [!TIP]
 > Please consider a [donation](https://www.paypal.com/donate/?hosted_button_id=C2AVYKGVP9TRG) when you're using this plugin - it took a long time to build and improve - it only costs you a few dollars and would help me very much!
 
-Extra spawn points in Counter-Strike 2. Maps only come with a few places to spawn and this makes it impossible to play with more players then the mapper originally thought of. This plugin adds more spawn points for both teams and automatically disables collision to avoid getting stuck in one another until they moved away from each other. Players are marked with a team-only glow by default while collision is disabled so they can see who is still overlapping; optional tint and fade modes are also available. Spawn counts and team size limits are configurable per team, so a separate Max Team Players Override plugin is no longer needed. This plug-in also works with the new Rush game mode where the spawn points do change for each round inside the map.
+This plugin adds extra spawn points and raises the max players per team. Most maps only have 5 spawn points per team, and Competitive mode caps teams at 5 players by default; this fixes both. Players also can't block each other when they spawn, and you can pick from several visual indicators that show when blocking is still off. Only works for team-based game modes. Deathmatch is not supported.
 
 ## Installation
 
