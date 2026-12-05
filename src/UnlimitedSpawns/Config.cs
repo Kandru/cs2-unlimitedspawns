@@ -11,7 +11,7 @@ namespace UnlimitedSpawns
     {
         public const int DefaultPlayerVisibility = 70;
         public const int DefaultPlayerColorTint = 80;
-        public const float DefaultSeparationDistance = 150f;
+        public const float DefaultSeparationDistance = 100f;
         public const float DefaultSeparationHeight = 72f;
 
         public const string GhostModeColor = "color";
