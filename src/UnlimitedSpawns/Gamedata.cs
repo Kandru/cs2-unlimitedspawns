@@ -26,6 +26,10 @@ namespace UnlimitedSpawns
         private readonly Dictionary<string, LoadedGameData> _gamedataEntries =
             new(StringComparer.Ordinal);
 
+        private readonly List<GamedataUpdate> _gamedataUpdates = new();
+
+        private readonly record struct GamedataUpdate(string Path, string Reason);
+
         /// <summary>
         /// Install the gamedata entries embedded in this plugin into the CounterStrikeSharp
         /// gamedata directory, one file per key. Existing files are only replaced when the
@@ -34,6 +38,7 @@ namespace UnlimitedSpawns
         private void InstallGamedata()
         {
             _gamedataEntries.Clear();
+            _gamedataUpdates.Clear();
 
             string gamedataDirectory;
             try
@@ -71,9 +76,17 @@ namespace UnlimitedSpawns
 
             if (restartRequired)
             {
-                LogWarning(
-                    "Gamedata was installed or updated; stopping the server so " +
-                    "CounterStrikeSharp loads it on the next start.");
+                string updatedFiles = string.Join(
+                    ", ",
+                    _gamedataUpdates.Select(
+                        update => $"{update.Path} ({update.Reason})"));
+
+                LogInfo(
+                    "Updated {GamedataUpdateCount} gamedata file(s): {UpdatedFiles}. " +
+                    "Stopping the server so CounterStrikeSharp loads the updated " +
+                    "gamedata on the next start.",
+                    _gamedataUpdates.Count,
+                    updatedFiles);
                 Server.NextWorldUpdate(() => Server.ExecuteCommand("quit"));
             }
         }
@@ -136,6 +149,7 @@ namespace UnlimitedSpawns
             LoadedGameData embeddedEntry)
         {
             string outputPath = Path.Combine(gamedataDirectory, key + ".json");
+            string updateReason;
 
             if (TryReadGamedataEntry(outputPath, key, out LoadedGameData? installedEntry))
             {
@@ -158,12 +172,19 @@ namespace UnlimitedSpawns
                         outputPath);
                     return false;
                 }
+
+                updateReason = "embedded entry is newer than the installed file";
             }
             else if (File.Exists(outputPath))
             {
                 LogWarning(
                     "Installed gamedata file {Path} could not be read; replacing it.",
                     outputPath);
+                updateReason = "installed file could not be read";
+            }
+            else
+            {
+                updateReason = "file did not exist";
             }
 
             _gamedataEntries[key] = embeddedEntry;
@@ -172,7 +193,12 @@ namespace UnlimitedSpawns
             {
                 Directory.CreateDirectory(gamedataDirectory);
                 File.WriteAllText(outputPath, SerializeGamedataFile(key, embeddedEntry));
-                LogInfo("Installed gamedata entry {Key} at {Path}.", key, outputPath);
+                _gamedataUpdates.Add(new GamedataUpdate(outputPath, updateReason));
+                LogInfo(
+                    "Installed gamedata entry {Key} at {Path} because {Reason}.",
+                    key,
+                    outputPath,
+                    updateReason);
                 return true;
             }
             catch (Exception ex)
